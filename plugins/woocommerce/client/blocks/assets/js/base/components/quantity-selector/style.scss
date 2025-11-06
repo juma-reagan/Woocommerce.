@@ -11,6 +11,10 @@
 	}
 }
 
+.wc-block-components-quantity-selector--hidden {
+	display: none;
+}
+
 .wc-block-components-quantity-selector {
 	border: 1px solid $universal-translucent-border-color;
 	border-radius: $universal-border-radius;
