@@ -1094,3 +1094,335 @@ store(
 	},
 	{ lock: true }
 );
+
+// Store React roots and render functions for slots at module level
+let discountsSlotReactRoot: any = null;
+let shippingPackagesSlotReactRoot: any = null;
+let localPickupPackagesSlotReactRoot: any = null;
+
+/**
+ * Helper function to check base dependencies required for slot rendering.
+ *
+ * @param {Element | null} container - The DOM container element for the slot.
+ * @param {string}         debugName - Name for debugging/logging purposes.
+ * @return {boolean} True if all base dependencies are available, false otherwise.
+ */
+function checkBaseDependencies(
+	container: Element | null,
+	debugName: string
+): boolean {
+	if (
+		! container ||
+		! ( window as any ).wp?.element?.createElement ||
+		! ( window as any ).wp?.element?.createRoot ||
+		! ( window as any ).wp?.plugins?.PluginArea ||
+		! ( window as any ).wc?.blocksCheckout?.MiniCartSlotWrapper ||
+		! ( window as any ).wc?.blocksCheckout?.SlotFillProvider
+	) {
+		console.warn(
+			`Mini Cart: Missing base dependencies for rendering ${ debugName }`,
+			{
+				hasContainer: !! container,
+				hasCreateElement: !! ( window as any ).wp?.element
+					?.createElement,
+				hasCreateRoot: !! ( window as any ).wp?.element?.createRoot,
+				hasPluginArea: !! ( window as any ).wp?.plugins?.PluginArea,
+				hasMiniCartSlotWrapper: !! ( window as any ).wc?.blocksCheckout
+					?.MiniCartSlotWrapper,
+				hasSlotFillProvider: !! ( window as any ).wc?.blocksCheckout
+					?.SlotFillProvider,
+			}
+		);
+		return false;
+	}
+	return true;
+}
+
+/**
+ * Helper function to get or create a React root for a slot container.
+ *
+ * @param {any}     rootVar   - The existing React root variable (may be null).
+ * @param {Element} container - The DOM container element for the slot.
+ * @return {any} The React root instance.
+ */
+function getOrCreateRoot( rootVar: any, container: Element ): any {
+	if ( ! rootVar ) {
+		return ( window as any ).wp.element.createRoot( container );
+	}
+	return rootVar;
+}
+
+/**
+ * Helper function to render a slot with standard SlotFillProvider structure.
+ *
+ * @param {Object} params                     - The parameters object.
+ * @param {any}    params.root                - The React root to render into.
+ * @param {any}    params.slotComponent       - The slot component to render.
+ * @param {any}    params.slotProps           - Props to pass to the slot component.
+ * @param {string} params.pluginAreaScope     - The plugin area scope (default: 'woocommerce-checkout').
+ */
+function renderSlotWithProvider( {
+	root,
+	slotComponent,
+	slotProps,
+	pluginAreaScope = 'woocommerce-checkout',
+}: {
+	root: any;
+	slotComponent: any;
+	slotProps: any;
+	pluginAreaScope?: string;
+} ): void {
+	const { createElement, Fragment } = ( window as any ).wp.element;
+	const { PluginArea } = ( window as any ).wp.plugins;
+	const { MiniCartSlotWrapper, SlotFillProvider } = ( window as any ).wc
+		.blocksCheckout;
+
+	const wrapperElement = createElement( MiniCartSlotWrapper, {
+		slotComponent,
+		slotProps,
+	} );
+
+	const pluginAreaElement = createElement( PluginArea, {
+		scope: pluginAreaScope,
+	} );
+
+	const providerElement = createElement(
+		SlotFillProvider,
+		null,
+		createElement( Fragment, null, wrapperElement, pluginAreaElement )
+	);
+
+	root.render( providerElement );
+}
+
+const { state: footerState } = store(
+	'woocommerce/mini-cart-footer-block',
+	{
+		state: {
+			activeTab: 'shipping',
+			get itemsInCartText() {
+				const cartItemsCount = miniCartState.totalItemsInCart;
+
+				return itemsInCartTextTemplate.replace(
+					'%d',
+					cartItemsCount.toString()
+				);
+			},
+			get totalDiscount(): string {
+				return woocommerceState.cart.totals.total_discount;
+			},
+			get totalDiscountLabel(): string {
+				return 'Discount: ';
+			},
+			get selectedShippingMethod(): string {
+				return woocommerceState.cart.extensions.subscriptions
+					.map( ( subscription: any ) => {
+						const selectedRate =
+							subscription.shipping_rates[ 0 ]?.shipping_rates?.find(
+								( rate: any ) => rate.selected
+							);
+						return `${ subscription.shipping_rates[ 0 ].name }: ${
+							selectedRate?.name || 'None'
+						}`;
+					} )
+					.join( ', ' );
+			},
+			get isShippingTabActive(): boolean {
+				return footerState.activeTab === 'shipping';
+			},
+			get isLocalPickupTabActive(): boolean {
+				return footerState.activeTab === 'local-pickup';
+			},
+			get isShippingPanelHidden(): boolean {
+				return footerState.activeTab !== 'shipping';
+			},
+			get isLocalPickupPanelHidden(): boolean {
+				return footerState.activeTab !== 'local-pickup';
+			},
+		},
+		actions: {
+			switchTab( event: MouseEvent ) {
+				const button = event.currentTarget as HTMLButtonElement;
+				const tabName = button.getAttribute( 'data-tab' );
+				if ( tabName ) {
+					footerState.activeTab = tabName;
+				}
+			},
+		},
+		callbacks: {
+			renderDiscountsMetaSlot() {
+				const container = document.querySelector(
+					'.wc-block-mini-cart__footer-discounts-meta-slot'
+				);
+
+				if ( ! checkBaseDependencies( container, 'discount slot' ) ) {
+					return;
+				}
+
+				if (
+					! ( window as any ).wc?.blocksCheckout
+						?.ExperimentalDiscountsMeta
+				) {
+					console.warn(
+						'Mini Cart: Missing ExperimentalDiscountsMeta component for discount slot',
+						{
+							hasDiscountsMeta: !! ( window as any ).wc
+								?.blocksCheckout?.ExperimentalDiscountsMeta,
+						}
+					);
+					return;
+				}
+
+				const { ExperimentalDiscountsMeta } = ( window as any ).wc
+					.blocksCheckout;
+
+				discountsSlotReactRoot = getOrCreateRoot(
+					discountsSlotReactRoot,
+					container
+				);
+
+				renderSlotWithProvider( {
+					root: discountsSlotReactRoot,
+					slotComponent: ExperimentalDiscountsMeta.Slot,
+					slotProps: {
+						context: 'woocommerce/mini-cart',
+					},
+				} );
+			},
+			renderShippingPackagesSlot() {
+				const container = document.querySelector(
+					'.wc-block-mini-cart__footer-shipping-packages-slot'
+				);
+
+				if (
+					! checkBaseDependencies(
+						container,
+						'shipping packages slot'
+					)
+				) {
+					return;
+				}
+
+				const blocksCheckout = ( window as any ).wc?.blocksCheckout;
+				if (
+					! blocksCheckout?.ExperimentalOrderShippingPackages ||
+					! blocksCheckout?.ShippingRatesControlPackage ||
+					! blocksCheckout?.LocalPickupSelect ||
+					! blocksCheckout?.renderShippingRatesControlOption ||
+					! blocksCheckout?.NoticeBanner
+				) {
+					console.warn(
+						'Mini Cart: Missing components for shipping packages slot',
+						{
+							hasShippingPackages:
+								!! blocksCheckout?.ExperimentalOrderShippingPackages,
+							hasShippingRatesControlPackage:
+								!! blocksCheckout?.ShippingRatesControlPackage,
+							hasLocalPickupSelect:
+								!! blocksCheckout?.LocalPickupSelect,
+							hasRenderShippingRatesControlOption:
+								!! blocksCheckout?.renderShippingRatesControlOption,
+							hasNoticeBanner: !! blocksCheckout?.NoticeBanner,
+						}
+					);
+					return;
+				}
+
+				const {
+					ExperimentalOrderShippingPackages,
+					ShippingRatesControlPackage,
+					LocalPickupSelect,
+					renderShippingRatesControlOption,
+					NoticeBanner,
+				} = blocksCheckout;
+
+				shippingPackagesSlotReactRoot = getOrCreateRoot(
+					shippingPackagesSlotReactRoot,
+					container
+				);
+
+				const { createElement } = ( window as any ).wp.element;
+
+				renderSlotWithProvider( {
+					root: shippingPackagesSlotReactRoot,
+					slotComponent: ExperimentalOrderShippingPackages.Slot,
+					slotProps: {
+						components: {
+							ShippingRatesControlPackage,
+							LocalPickupSelect,
+						},
+						collapsible: true,
+						noResultsMessage: createElement( NoticeBanner, {
+							status: 'warning',
+							children:
+								'No shipping options are available for this address. Please verify the address is correct or try a different address.',
+						} ),
+						renderOption: renderShippingRatesControlOption,
+					},
+				} );
+			},
+			renderLocalPickupPackagesSlot() {
+				const container = document.querySelector(
+					'.wc-block-mini-cart__footer-local-pickup-packages-slot'
+				);
+
+				if (
+					! checkBaseDependencies(
+						container,
+						'local pickup packages slot'
+					)
+				) {
+					return;
+				}
+
+				const blocksCheckout = ( window as any ).wc?.blocksCheckout;
+				if (
+					! blocksCheckout?.ExperimentalOrderLocalPickupPackages ||
+					! blocksCheckout?.LocalPickupSelect ||
+					! blocksCheckout?.ShippingRatesControlPackage ||
+					! blocksCheckout?.renderPickupLocation
+				) {
+					console.warn(
+						'Mini Cart: Missing components for local pickup packages slot',
+						{
+							hasLocalPickupPackages:
+								!! blocksCheckout?.ExperimentalOrderLocalPickupPackages,
+							hasLocalPickupSelect:
+								!! blocksCheckout?.LocalPickupSelect,
+							hasShippingRatesControlPackage:
+								!! blocksCheckout?.ShippingRatesControlPackage,
+							hasRenderPickupLocation:
+								!! blocksCheckout?.renderPickupLocation,
+						}
+					);
+					return;
+				}
+
+				const {
+					ExperimentalOrderLocalPickupPackages,
+					LocalPickupSelect,
+					ShippingRatesControlPackage,
+					renderPickupLocation,
+				} = blocksCheckout;
+
+				localPickupPackagesSlotReactRoot = getOrCreateRoot(
+					localPickupPackagesSlotReactRoot,
+					container
+				);
+
+				renderSlotWithProvider( {
+					root: localPickupPackagesSlotReactRoot,
+					slotComponent: ExperimentalOrderLocalPickupPackages.Slot,
+					slotProps: {
+						components: {
+							LocalPickupSelect,
+							ShippingRatesControlPackage,
+						},
+						renderPickupLocation: renderPickupLocation,
+					},
+				} );
+			},
+		},
+	},
+	{ lock: true }
+);
