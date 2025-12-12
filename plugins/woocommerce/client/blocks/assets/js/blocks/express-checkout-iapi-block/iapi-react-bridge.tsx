@@ -1,0 +1,18 @@
+/**
+ * Bridge file to expose React components to the express-checkout-iapi-block via window.wc.blocksCheckout
+ * This is a separate entry point to avoid circular dependencies.
+ */
+
+/**
+ * Internal dependencies
+ */
+import ExpressPaymentWrapper from './components/express-payment-wrapper';
+
+/**
+ * Expose components to window for iAPI blocks to use
+ */
+if ( typeof window !== 'undefined' ) {
+	window.wc = window.wc || {};
+	window.wc.blocksCheckout = window.wc.blocksCheckout || {};
+	window.wc.blocksCheckout.ExpressPaymentWrapper = ExpressPaymentWrapper;
+}

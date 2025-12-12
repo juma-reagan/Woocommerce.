@@ -447,6 +447,8 @@ final class BlockTypesController {
 			'CouponCode',
 			'CustomerAccount',
 			'EmailContent',
+			'ExpressCheckoutIapiBlock',
+			'ExpressPaymentsCheckoutReact',
 			'FeaturedCategory',
 			'FeaturedProduct',
 			'FilterWrapper',

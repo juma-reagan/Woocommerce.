@@ -33,13 +33,20 @@ const universalLock =
 const { currency, placeholderImgSrc } = getConfig(
 	'woocommerce'
 ) as WooCommerceConfig;
+const miniCartConfig = getConfig( 'woocommerce/mini-cart' ) as {
+	addToCartBehaviour: string;
+	onCartClickBehaviour: string;
+	checkoutUrl: string;
+	displayCartPriceIncludingTax: boolean;
+	buttonAriaLabelTemplate: string;
+};
 const {
 	addToCartBehaviour,
 	onCartClickBehaviour,
 	checkoutUrl,
 	displayCartPriceIncludingTax,
 	buttonAriaLabelTemplate,
-} = getConfig( 'woocommerce/mini-cart' );
+} = miniCartConfig;
 const {
 	reduceQuantityLabel,
 	increaseQuantityLabel,
