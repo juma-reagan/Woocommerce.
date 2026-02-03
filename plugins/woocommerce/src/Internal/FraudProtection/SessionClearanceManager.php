@@ -44,8 +44,29 @@ class SessionClearanceManager {
 
 	/**
 	 * Default session status.
+	 * PENDING means payment methods are hidden until verified.
 	 */
-	public const DEFAULT_STATUS = self::STATUS_ALLOWED;
+	public const DEFAULT_STATUS = self::STATUS_PENDING;
+
+	/**
+	 * Session key for storing Blackbox session ID.
+	 */
+	private const BLACKBOX_SESSION_KEY = '_fraud_protection_blackbox_session_id';
+
+	/**
+	 * Session key for storing verification timestamp.
+	 */
+	private const VERIFICATION_TIMESTAMP_KEY = '_fraud_protection_verification_timestamp';
+
+	/**
+	 * Session key for storing the event queue.
+	 */
+	private const EVENT_QUEUE_KEY = '_fraud_protection_event_queue';
+
+	/**
+	 * Maximum number of events to store in the queue to prevent session bloat.
+	 */
+	private const MAX_EVENT_QUEUE_SIZE = 50;
 
 	/**
 	 * Check if the current session is allowed.
@@ -65,6 +86,52 @@ class SessionClearanceManager {
 	public function is_session_blocked(): bool {
 		$status = $this->get_session_status();
 		return self::STATUS_BLOCKED === $status;
+	}
+
+	/**
+	 * Check if the current session is pending verification.
+	 *
+	 * @return bool True if session is pending, false otherwise.
+	 */
+	public function is_session_pending(): bool {
+		$status = $this->get_session_status();
+		return self::STATUS_PENDING === $status;
+	}
+
+	/**
+	 * Check if payment methods should be rendered.
+	 *
+	 * Payment methods are shown when:
+	 * - Session is ALLOWED (verified safe)
+	 * - Session is PENDING on my-account pages (except add-payment-method)
+	 *
+	 * The second case ensures account navigation shows "Payment methods" link
+	 * and the payment-methods listing page shows saved cards, while the
+	 * add-payment-method page still requires verification before showing
+	 * the payment form.
+	 *
+	 * @return bool True if payment methods should be rendered, false otherwise.
+	 */
+	public function should_render_payment_methods(): bool {
+		$status = $this->get_session_status();
+
+		// ALLOWED sessions can always see payment methods.
+		if ( self::STATUS_ALLOWED === $status ) {
+			return true;
+		}
+
+		// PENDING sessions can see payment methods on my-account pages,
+		// EXCEPT for add-payment-method which requires verification first.
+		// This ensures the "Payment methods" link shows in the account navigation,
+		// and saved payment methods are visible on the payment-methods listing page.
+		if ( self::STATUS_PENDING === $status
+			&& is_account_page()
+			&& ! is_wc_endpoint_url( 'add-payment-method' ) ) {
+			return true;
+		}
+
+		// BLOCKED, or PENDING on checkout/order-pay/add-payment-method: hide payment methods.
+		return false;
 	}
 
 	/**
@@ -151,6 +218,129 @@ class SessionClearanceManager {
 	 */
 	public function reset_session(): void {
 		$this->set_session_status( self::DEFAULT_STATUS );
+	}
+
+	/**
+	 * Store the Blackbox session ID.
+	 *
+	 * @param string $session_id The Blackbox session ID.
+	 * @return void
+	 */
+	public function set_blackbox_session_id( string $session_id ): void {
+		if ( ! $this->is_session_available() ) {
+			return;
+		}
+		WC()->session->set( self::BLACKBOX_SESSION_KEY, $session_id );
+		WC()->session->set( self::VERIFICATION_TIMESTAMP_KEY, time() );
+	}
+
+	/**
+	 * Reset session clearance to pending if currently allowed and not recently verified.
+	 *
+	 * Used when entering checkout/add-payment-method to ensure payment methods are
+	 * hidden until the current visit's verification completes. This prevents a flash
+	 * of payment methods if the session was previously ALLOWED but gets BLOCKED on
+	 * re-verification.
+	 *
+	 * Skips reset if:
+	 * - Session is PENDING (already awaiting verification)
+	 * - Session is BLOCKED (should not be unblocked without explicit allow)
+	 * - Session was verified recently (prevents unnecessary re-verification)
+	 *
+	 * @return void
+	 */
+	public function reset_expired_session_clearance(): void {
+		if ( self::STATUS_ALLOWED === $this->get_session_status() && ! $this->was_verified_recently() ) {
+			$this->set_session_status( self::STATUS_PENDING );
+		}
+	}
+
+	/**
+	 * Check if session was verified recently.
+	 *
+	 * Used to prevent infinite reload loops on add-payment-method page.
+	 * If verification happened within the given threshold, we skip re-verification.
+	 *
+	 * @param int $seconds The time threshold in seconds.
+	 * @return bool True if verified within the threshold, false otherwise.
+	 */
+	public function was_verified_recently( int $seconds = 10 ): bool {
+		if ( ! $this->is_session_available() ) {
+			return false;
+		}
+		$timestamp = WC()->session->get( self::VERIFICATION_TIMESTAMP_KEY );
+		if ( ! $timestamp ) {
+			return false;
+		}
+		return ( time() - (int) $timestamp ) < $seconds;
+	}
+
+	/**
+	 * Get the stored Blackbox session ID.
+	 *
+	 * @return string|null The Blackbox session ID, or null if not set.
+	 */
+	public function get_blackbox_session_id(): ?string {
+		if ( ! $this->is_session_available() ) {
+			return null;
+		}
+		return WC()->session->get( self::BLACKBOX_SESSION_KEY );
+	}
+
+	/**
+	 * Add an event to the queue.
+	 *
+	 * Events are stored in the session until checkout, when they are all sent
+	 * together with the checkout event. Each event is timestamped when queued.
+	 *
+	 * @param string $event_type The type of event being queued.
+	 * @param array  $event_data The collected event data.
+	 * @return void
+	 */
+	public function queue_event( string $event_type, array $event_data ): void {
+		if ( ! $this->is_session_available() ) {
+			return;
+		}
+
+		$queue   = $this->get_event_queue();
+		$queue[] = array(
+			'event_type' => $event_type,
+			'timestamp'  => gmdate( 'c' ),
+			'event_data' => $event_data,
+		);
+
+		// Limit queue size to prevent session bloat - keep most recent events.
+		if ( count( $queue ) > self::MAX_EVENT_QUEUE_SIZE ) {
+			$queue = array_slice( $queue, -self::MAX_EVENT_QUEUE_SIZE );
+		}
+
+		WC()->session->set( self::EVENT_QUEUE_KEY, $queue );
+	}
+
+	/**
+	 * Get all queued events.
+	 *
+	 * @return array Array of queued events, each with event_type, timestamp, and event_data.
+	 */
+	public function get_event_queue(): array {
+		if ( ! $this->is_session_available() ) {
+			return array();
+		}
+		return WC()->session->get( self::EVENT_QUEUE_KEY, array() );
+	}
+
+	/**
+	 * Clear the event queue.
+	 *
+	 * Should be called after successfully sending events to the API.
+	 *
+	 * @return void
+	 */
+	public function clear_event_queue(): void {
+		if ( ! $this->is_session_available() ) {
+			return;
+		}
+		WC()->session->set( self::EVENT_QUEUE_KEY, array() );
 	}
 
 	/**
