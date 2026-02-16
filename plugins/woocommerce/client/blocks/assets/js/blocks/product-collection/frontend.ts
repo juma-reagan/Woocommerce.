@@ -146,6 +146,9 @@ function isValidEvent( event: MouseEvent ): boolean {
 	);
 }
 
+const universalLock =
+	'I acknowledge that using a private store means my plugin will inevitably break on the next store release.';
+
 const productCollectionStore = {
 	actions: {
 		*navigate( event: MouseEvent ) {
@@ -271,5 +274,5 @@ const productCollectionStore = {
 };
 
 store( 'woocommerce/product-collection', productCollectionStore, {
-	lock: true,
+	lock: universalLock,
 } );
