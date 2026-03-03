@@ -35,6 +35,23 @@ import { getDefaultStockStatuses } from '../product-collection/constants';
 
 const DEFAULT_QUERY_CONTEXT_ATTRIBUTES = [ 'collection' ];
 
+const MAX_PREVIEWS_PER_PAGE = 1;
+
+const capProductsPerPage = ( perPage: number ): number => {
+	return Math.min( perPage, MAX_PREVIEWS_PER_PAGE );
+};
+
+const getRemainingProductsCount = (
+	inherit: boolean,
+	perPage: number,
+	loopShopPerPage: number
+): number => {
+	if ( inherit ) {
+		return Math.max( loopShopPerPage - MAX_PREVIEWS_PER_PAGE, 0 );
+	}
+	return Math.max( perPage - MAX_PREVIEWS_PER_PAGE, 0 );
+};
+
 const ProductTemplateInnerBlocks = () => {
 	const innerBlocksProps = useInnerBlocksProps(
 		{ className: 'wc-block-product' },
@@ -293,7 +310,7 @@ const ProductTemplateEdit = (
 				}
 			}
 			if ( perPage ) {
-				query.per_page = perPage;
+				query.per_page = capProductsPerPage( perPage );
 			}
 			if ( search ) {
 				query.search = search;
@@ -327,7 +344,7 @@ const ProductTemplateEdit = (
 						}
 					}
 				}
-				query.per_page = loopShopPerPage;
+				query.per_page = capProductsPerPage( loopShopPerPage );
 
 				const settings = getEditedEntityRecord(
 					'root',
@@ -433,6 +450,11 @@ const ProductTemplateEdit = (
 		);
 	}
 
+	const remainingProductsCount = getRemainingProductsCount(
+		inherit,
+		perPage,
+		loopShopPerPage
+	);
 	const ProductContentComponent = isInSingleProductBlock
 		? ProductContentWithProduct
 		: ProductContent;
@@ -464,6 +486,20 @@ const ProductTemplateEdit = (
 						/>
 					);
 				} ) }
+			{ Array.from( { length: remainingProductsCount } ).map(
+				( _, index ) => (
+					<ProductContent
+						key={ `placeholder-${ index }` }
+						blocks={ blocks }
+						blockContext={ {
+							postType: 'product',
+							postId: `placeholder`,
+						} }
+						setActiveBlockContextId={ setActiveBlockContextId }
+						displayTemplate={ false }
+					/>
+				)
+			) }
 		</ul>
 	);
 };
