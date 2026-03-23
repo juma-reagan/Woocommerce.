@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Fix for intermittent blank shop pages when WordPress resolves by slug instead of page ID.
