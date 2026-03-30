@@ -270,10 +270,27 @@ body {
 	padding-top: 24px;
 }
 
+#body_content .order-item-data {
+	table-layout: fixed;
+	width: 100%;
+}
+
 #body_content .order-item-data td {
 	border: 0 !important;
 	padding: 0 !important;
 	vertical-align: top;
+}
+
+#body_content .order-item-data td:first-child {
+	width: 60px;
+}
+
+#body_content .order-item-data td:last-child {
+	width: auto;
+}
+
+#body_content .order-item-data h3 {
+	margin: 8px 0;
 }
 
 #body_content .email-order-details .order-totals td,
