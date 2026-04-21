@@ -315,6 +315,15 @@ class FeaturesController {
 				'disable_ui'                   => true,
 				'default_plugin_compatibility' => FeaturePluginCompatibility::COMPATIBLE,
 			),
+			'cdn_caching'                        => array(
+				'name'                         => __( 'Edge Cache Support', 'woocommerce' ),
+				'description'                  => __( 'Prevent hydrating user-specific data into the HTML on cart and checkout pages, mini-cart and product button block to support edge caching. Does not apply to logged-in state.', 'woocommerce' ),
+				'is_experimental'              => true,
+				'enabled_by_default'           => false,
+				'skip_compatibility_checks'    => true,
+				'default_plugin_compatibility' => FeaturePluginCompatibility::COMPATIBLE,
+				'option_key'                   => 'woocommerce_blocks_enable_cdn_caching',
+			),
 			'rate_limit_checkout'                => array(
 				'name'                         => __( 'Rate limit Checkout', 'woocommerce' ),
 				'description'                  => sprintf(

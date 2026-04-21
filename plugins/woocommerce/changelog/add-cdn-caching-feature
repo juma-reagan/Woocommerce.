@@ -1,0 +1,4 @@
+Significance: minor
+Type: add
+
+Add an experimental Edge Cache Support feature that allows the cart, checkout, mini-cart and product button blocks to remain CDN-cacheable by skipping per-user hydration and loading data client-side.
