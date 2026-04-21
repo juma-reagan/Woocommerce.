@@ -352,10 +352,14 @@ const readCartFromLocalStorage = (): Store[ 'state' ][ 'cart' ] | null => {
 // Todo: export this store once the store is public.
 const { state } = store< Store >( 'woocommerce', {}, { lock: universalLock } );
 
+// Seed scalar fields only. Seeding `items` causes a Preact hydration
+// mismatch against empty `data-wp-each` templates.
 if ( state.cart && state.cart.items.length === 0 ) {
 	const cachedCart = readCartFromLocalStorage();
 	if ( cachedCart && cachedCart.items.length > 0 ) {
-		state.cart = cachedCart;
+		state.cart.items_count = cachedCart.items_count;
+		state.cart.items_weight = cachedCart.items_weight;
+		state.cart.totals = cachedCart.totals;
 	}
 }
 

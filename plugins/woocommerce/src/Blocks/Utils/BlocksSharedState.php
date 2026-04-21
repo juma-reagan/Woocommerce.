@@ -268,7 +268,9 @@ class BlocksSharedState {
 	private static function get_non_optimistic_properties(): array {
 		$properties = array();
 
-		if ( has_filter( 'woocommerce_cart_contents_count' ) ) {
+		// Under CDN caching, `items` is empty at hydration so the client can't
+		// derive the count by summing it; read the stored value instead.
+		if ( has_filter( 'woocommerce_cart_contents_count' ) || ! self::should_hydrate( self::$settings_namespace ) ) {
 			$properties[] = 'cart.items_count';
 		}
 
