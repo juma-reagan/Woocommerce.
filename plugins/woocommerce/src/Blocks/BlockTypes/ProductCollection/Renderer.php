@@ -256,12 +256,12 @@ class Renderer {
 	 * @param array                 $block The block details.
 	 */
 	private function handle_block_dimensions( $p, $block ) {
-		if ( isset( $block['attrs']['dimensions'] ) && isset( $block['attrs']['dimensions']['widthType'] ) ) {
-			if ( 'fixed' === $block['attrs']['dimensions']['widthType'] ) {
-				$this->set_fixed_width_style( $p, $block['attrs']['dimensions']['fixedWidth'] );
-			}
-		}
-	}
+    if ( isset( $block['attrs']['dimensions'] ) && isset( $block['attrs']['dimensions']['widthType'] ) ) {
+        if ( 'fixed' === $block['attrs']['dimensions']['widthType'] && isset( $block['attrs']['dimensions']['fixedWidth'] )) {
+            $this->set_fixed_width_style( $p, $block['attrs']['dimensions']['fixedWidth'] );
+        }
+    }
+}
 
 	/**
 	 * Add interactive links to all anchors inside the Query Pagination block.
