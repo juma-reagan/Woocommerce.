@@ -3496,3 +3496,19 @@ function wc_update_1080_slim_orders_meta_key_index(): void {
 	// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 	$wpdb->query( "ALTER TABLE {$table_name} DROP INDEX {$index_name}, ADD INDEX {$index_name} (meta_key(100))" );
 }
+
+/**
+ * Ensure POS roles and capabilities exist on existing sites upgrading to 10.8.0.
+ *
+ * `create_roles()` only runs on fresh install and `add_role()` is a no-op when
+ * a role already exists, so without this upgrade step existing sites would
+ * never receive the new pos_cashier and pos_manager roles, and administrator
+ * and shop_manager would never receive the new POS capabilities.
+ *
+ * @since 10.8.0
+ *
+ * @return void
+ */
+function wc_update_1080_create_pos_roles() {
+	WC_Install::create_roles();
+}

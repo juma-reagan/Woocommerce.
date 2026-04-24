@@ -328,6 +328,7 @@ class WC_Install {
 		'10.8.0' => array(
 			'wc_update_1080_migrate_analytics_import_option',
 			'wc_update_1080_slim_orders_meta_key_index',
+			'wc_update_1080_create_pos_roles',
 		),
 	);
 
@@ -2366,6 +2367,10 @@ $stock_notifications_table_schema;
 		_x( 'Customer', 'User role', 'woocommerce' );
 		/* translators: user role */
 		_x( 'Shop manager', 'User role', 'woocommerce' );
+		/* translators: user role */
+		_x( 'POS Cashier', 'User role', 'woocommerce' );
+		/* translators: user role */
+		_x( 'POS Manager', 'User role', 'woocommerce' );
 
 		// Customer role.
 		add_role(
@@ -2423,6 +2428,60 @@ $stock_notifications_table_schema;
 			)
 		);
 
+		// POS Cashier role.
+		add_role(
+			'pos_cashier',
+			'POS Cashier',
+			array(
+				'read'                       => true,
+				'edit_shop_order'            => true,
+				'edit_shop_orders'           => true,
+				'edit_published_shop_orders' => true,
+				'publish_shop_orders'        => true,
+				'read_shop_order'            => true,
+				'read_private_shop_orders'   => true,
+				'read_product'               => true,
+				'read_private_products'      => true,
+				'read_shop_coupon'           => true,
+				'read_private_shop_coupons'  => true,
+				'create_customers'           => true,
+				'view_pos'                   => true,
+			)
+		);
+
+		// POS Manager role.
+		add_role(
+			'pos_manager',
+			'POS Manager',
+			array(
+				'read'                       => true,
+				'upload_files'               => true,
+				'edit_shop_order'            => true,
+				'edit_shop_orders'           => true,
+				'edit_others_shop_orders'    => true,
+				'edit_published_shop_orders' => true,
+				'publish_shop_orders'        => true,
+				'read_shop_order'            => true,
+				'read_private_shop_orders'   => true,
+				'create_customers'           => true,
+				'view_woocommerce_reports'   => true,
+				'edit_products'              => true,
+				'edit_published_products'    => true,
+				'read_product'               => true,
+				'read_private_products'      => true,
+				'edit_shop_coupon'           => true,
+				'edit_shop_coupons'          => true,
+				'edit_others_shop_coupons'   => true,
+				'edit_published_shop_coupons' => true,
+				'publish_shop_coupons'       => true,
+				'read_shop_coupon'           => true,
+				'read_private_shop_coupons'  => true,
+				'view_pos'                   => true,
+				'view_pos_settings'          => true,
+				'refund_shop_orders'         => true,
+			)
+		);
+
 		$capabilities = self::get_core_capabilities();
 
 		foreach ( $capabilities as $cap_group ) {
@@ -2475,6 +2534,13 @@ $stock_notifications_table_schema;
 			);
 		}
 
+		$capabilities['pos'] = array(
+			'view_pos',
+			'view_pos_settings',
+			'edit_pos_settings',
+			'refund_shop_orders',
+		);
+
 		return $capabilities;
 	}
 
@@ -2503,6 +2569,8 @@ $stock_notifications_table_schema;
 			}
 		}
 
+		remove_role( 'pos_cashier' );
+		remove_role( 'pos_manager' );
 		remove_role( 'customer' );
 		remove_role( 'shop_manager' );
 	}
