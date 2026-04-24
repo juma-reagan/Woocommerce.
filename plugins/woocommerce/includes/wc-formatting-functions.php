@@ -1189,17 +1189,28 @@ function wc_format_product_short_description( $content ) {
 }
 
 /**
- * Formats curency symbols when saved in settings.
+ * Validates and sanitizes currency separators when saved in settings.
  *
- * @codeCoverageIgnore
- * @param  string $value     Option value.
- * @param  array  $option    Option name.
- * @param  string $raw_value Raw value.
+ * @since 10.8.0
+ * @param  string $value     Option value passed through earlier filters.
+ * @param  array  $option    Option data including 'id' and 'default'.
+ * @param  string $raw_value Raw POST value before any processing.
  * @return string
  */
 function wc_format_option_price_separators( $value, $option, $raw_value ) {
-	return wp_kses_post( $raw_value ?? '' );
+	$no_tags    = wp_kses( (string) $raw_value, array() );
+	$normalized = preg_replace( '/\s+/', ' ', $no_tags ) ?? $no_tags;
+
+	if ( false !== strpbrk( $normalized, '0123456789' ) ) {
+		WC_Admin_Settings::add_error(
+			esc_html__( 'Thousand and decimal separators cannot contain numbers.', 'woocommerce' )
+		);
+		return get_option( $option['id'], $option['default'] ?? '' );
+	}
+
+	return $normalized;
 }
+// Applied to both separator options at priority 10, before the value is persisted.
 add_filter( 'woocommerce_admin_settings_sanitize_option_woocommerce_price_decimal_sep', 'wc_format_option_price_separators', 10, 3 );
 add_filter( 'woocommerce_admin_settings_sanitize_option_woocommerce_price_thousand_sep', 'wc_format_option_price_separators', 10, 3 );
 
