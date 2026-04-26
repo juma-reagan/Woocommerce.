@@ -4361,8 +4361,6 @@ class WC_AJAX {
 				continue;
 			}
 
-			$comment_approved = '1' === $moderate ? 0 : 1;
-
 			$comment_data = array(
 				'comment_post_ID'      => $product_id,
 				'comment_author'       => $author_name,
@@ -4370,10 +4368,34 @@ class WC_AJAX {
 				'comment_author_url'   => '',
 				'comment_content'      => $comment,
 				'comment_type'         => 'review',
-				'comment_parent'       => 0,
 				'user_id'              => $user_id,
-				'comment_approved'     => $comment_approved,
 			);
+
+			// Provide required fields for spam/moderation hooks (e.g. Akismet).
+			$comment_data['comment_author_IP'] = WC_Geolocation::get_ip_address();
+			$comment_data['comment_agent']     = isset( $_SERVER['HTTP_USER_AGENT'] ) ? wc_clean( wp_unslash( $_SERVER['HTTP_USER_AGENT'] ) ) : ''; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+			$comment_data['comment_parent']    = 0;
+
+			/**
+			 * Run the pre-processing filter which allows anti-spam plugins to run.
+			 *
+			 * @since 1.5.0
+			 */
+			$comment_data = apply_filters( 'preprocess_comment', $comment_data );
+
+			// Use WordPress's built-in comment approval check to respect moderation settings and spam hooks.
+			$comment_approved = wp_allow_comment( $comment_data, true );
+
+			if ( is_wp_error( $comment_approved ) ) {
+				$results[] = array(
+					'product_id' => $product_id,
+					'status'     => 'error',
+					'message'    => $comment_approved->get_error_message(),
+				);
+				continue;
+			}
+
+			$comment_data['comment_approved'] = $comment_approved;
 
 			$comment_id = wp_insert_comment( wp_filter_comment( wp_slash( $comment_data ) ) );
 
@@ -4389,7 +4411,7 @@ class WC_AJAX {
 			update_comment_meta( $comment_id, 'rating', $rating );
 			update_comment_meta( $comment_id, 'verified', 1 );
 
-			$status = $comment_approved ? 'ok' : 'pending_moderation';
+			$status = '1' === (string) $comment_approved ? 'ok' : 'pending_moderation';
 
 			$results[] = array(
 				'product_id' => $product_id,
@@ -4425,21 +4447,24 @@ class WC_AJAX {
 	 * @return void
 	 */
 	private static function maybe_mark_review_request_completed( WC_Order $order, string $author_email ): void {
+		if ( '' === $author_email ) {
+			return;
+		}
+
 		foreach ( $order->get_items() as $item ) {
 			if ( ! $item instanceof WC_Order_Item_Product ) {
 				continue;
 			}
-
-			$product_id = $item->get_product_id();
-
-			$existing = get_comments(
-				array(
-					'post_id'      => $product_id,
-					'author_email' => $author_email,
-					'type'         => 'review',
-					'count'        => true,
-				)
+			$args = array(
+				'post_id'      => $item->get_product_id(),
+				'author_email' => $author_email,
+				'type'         => 'review',
+				'count'        => true,
+				// Include unapproved/pending reviews.
+				'status'       => 'all',
 			);
+
+			$existing = get_comments( $args );
 
 			if ( 0 === (int) $existing ) {
 				return;
