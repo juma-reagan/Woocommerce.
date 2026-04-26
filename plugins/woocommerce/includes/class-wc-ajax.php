@@ -4306,7 +4306,6 @@ class WC_AJAX {
 		$author_name  = $order->get_billing_first_name() . ' ' . $order->get_billing_last_name();
 		$author_email = $order->get_billing_email();
 		$user_id      = $order->get_customer_id();
-		$moderate     = get_option( 'comment_moderation' );
 		$results      = array();
 
 		// Collect product IDs from order items for validation.
