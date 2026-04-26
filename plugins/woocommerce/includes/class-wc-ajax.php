@@ -148,6 +148,7 @@ class WC_AJAX {
 			'checkout',
 			'get_variation',
 			'get_customer_location',
+			'submit_order_reviews',
 		);
 
 		foreach ( $ajax_events_nopriv as $ajax_event ) {
@@ -4248,6 +4249,205 @@ class WC_AJAX {
 	 */
 	private static function base_cost_or_null( WC_Product $product_object ): ?float {
 		return wc_get_container()->get( CostOfGoodsSoldController::class )->feature_is_enabled() ? ( $product_object->get_cogs_value() ?? 0 ) : null;
+	}
+
+	/**
+	 * AJAX handler for submitting order reviews.
+	 *
+	 * Accepts a form submission containing one review per rated product,
+	 * inserts each review as a WordPress comment, and returns a per-row
+	 * status so the front-end can update the UI accordingly.
+	 *
+	 * Expected POST payload:
+	 *   - security  (string) Nonce created with action 'woocommerce-submit-order-reviews'.
+	 *   - order_id  (int)    The order ID.
+	 *   - order_key (string) The order key for guest verification.
+	 *   - reviews   (array)  Array of review rows, each containing:
+	 *       - product_id (int)    The product ID.
+	 *       - rating     (int)    Star rating 1–5 (empty to skip).
+	 *       - comment    (string) Optional review text.
+	 *
+	 * @since 10.8.0
+	 *
+	 * @return void
+	 */
+	public static function submit_order_reviews() {
+		check_ajax_referer( 'woocommerce-submit-order-reviews', 'security' );
+
+		$order_id  = isset( $_POST['order_id'] ) ? absint( $_POST['order_id'] ) : 0;
+		$order_key = isset( $_POST['order_key'] ) ? sanitize_text_field( wp_unslash( $_POST['order_key'] ) ) : '';
+
+		if ( ! $order_id || empty( $order_key ) ) {
+			wp_send_json_error(
+				array( 'message' => __( 'Invalid order.', 'woocommerce' ) ),
+				400
+			);
+		}
+
+		$order = wc_get_order( $order_id );
+
+		if ( ! $order instanceof WC_Order || ! hash_equals( $order->get_order_key(), $order_key ) ) {
+			wp_send_json_error(
+				array( 'message' => __( 'Invalid order.', 'woocommerce' ) ),
+				403
+			);
+		}
+
+		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Each field is sanitized individually below.
+		$raw_reviews = isset( $_POST['reviews'] ) ? wp_unslash( $_POST['reviews'] ) : array();
+
+		if ( ! is_array( $raw_reviews ) || empty( $raw_reviews ) ) {
+			wp_send_json_error(
+				array( 'message' => __( 'No reviews submitted.', 'woocommerce' ) ),
+				400
+			);
+		}
+
+		$author_name  = $order->get_billing_first_name() . ' ' . $order->get_billing_last_name();
+		$author_email = $order->get_billing_email();
+		$user_id      = $order->get_customer_id();
+		$moderate     = get_option( 'comment_moderation' );
+		$results      = array();
+
+		// Collect product IDs from order items for validation.
+		$order_product_ids = array();
+		foreach ( $order->get_items() as $item ) {
+			if ( $item instanceof WC_Order_Item_Product ) {
+				$order_product_ids[] = $item->get_product_id();
+			}
+		}
+
+		foreach ( $raw_reviews as $row ) {
+			$product_id = isset( $row['product_id'] ) ? absint( $row['product_id'] ) : 0;
+			$rating     = isset( $row['rating'] ) ? absint( $row['rating'] ) : 0;
+			$comment    = isset( $row['comment'] ) ? sanitize_textarea_field( $row['comment'] ) : '';
+
+			// Skip rows without a rating (allowed per spec).
+			if ( empty( $rating ) ) {
+				$results[] = array(
+					'product_id' => $product_id,
+					'status'     => 'skipped',
+				);
+				continue;
+			}
+
+			// Validate rating range.
+			if ( $rating < 1 || $rating > 5 ) {
+				$results[] = array(
+					'product_id' => $product_id,
+					'status'     => 'error',
+					'message'    => __( 'Rating must be between 1 and 5.', 'woocommerce' ),
+				);
+				continue;
+			}
+
+			// Validate product belongs to this order.
+			if ( ! $product_id || ! in_array( $product_id, $order_product_ids, true ) ) {
+				$results[] = array(
+					'product_id' => $product_id,
+					'status'     => 'error',
+					'message'    => __( 'Product not found in this order.', 'woocommerce' ),
+				);
+				continue;
+			}
+
+			// Validate product exists and is a product post type.
+			if ( 'product' !== get_post_type( $product_id ) ) {
+				$results[] = array(
+					'product_id' => $product_id,
+					'status'     => 'error',
+					'message'    => __( 'Invalid product.', 'woocommerce' ),
+				);
+				continue;
+			}
+
+			$comment_approved = '1' === $moderate ? 0 : 1;
+
+			$comment_data = array(
+				'comment_post_ID'      => $product_id,
+				'comment_author'       => $author_name,
+				'comment_author_email' => $author_email,
+				'comment_author_url'   => '',
+				'comment_content'      => $comment,
+				'comment_type'         => 'review',
+				'comment_parent'       => 0,
+				'user_id'              => $user_id,
+				'comment_approved'     => $comment_approved,
+			);
+
+			$comment_id = wp_insert_comment( wp_filter_comment( wp_slash( $comment_data ) ) );
+
+			if ( ! $comment_id ) {
+				$results[] = array(
+					'product_id' => $product_id,
+					'status'     => 'error',
+					'message'    => __( 'Failed to create review.', 'woocommerce' ),
+				);
+				continue;
+			}
+
+			update_comment_meta( $comment_id, 'rating', $rating );
+			update_comment_meta( $comment_id, 'verified', 1 );
+
+			$status = $comment_approved ? 'ok' : 'pending_moderation';
+
+			$results[] = array(
+				'product_id' => $product_id,
+				'status'     => $status,
+				'review_id'  => $comment_id,
+			);
+		}//end foreach
+
+		// Check if all eligible items now have an author-matched review.
+		self::maybe_mark_review_request_completed( $order, $author_email );
+
+		/**
+		 * Fires after order reviews have been submitted via AJAX.
+		 *
+		 * @param WC_Order $order   The order the reviews were submitted for.
+		 * @param array    $results Per-row results with status (ok, pending_moderation, error, skipped).
+		 *
+		 * @since 10.8.0
+		 */
+		do_action( 'woocommerce_review_order_submitted', $order, $results );
+
+		wp_send_json_success( array( 'results' => $results ) );
+	}
+
+	/**
+	 * Check if every eligible order item has a review by the given author
+	 * and, if so, set the completion meta on the order.
+	 *
+	 * @since 10.8.0
+	 *
+	 * @param WC_Order $order        The order to check.
+	 * @param string   $author_email The reviewer's email address.
+	 * @return void
+	 */
+	private static function maybe_mark_review_request_completed( WC_Order $order, string $author_email ): void {
+		foreach ( $order->get_items() as $item ) {
+			if ( ! $item instanceof WC_Order_Item_Product ) {
+				continue;
+			}
+
+			$product_id = $item->get_product_id();
+
+			$existing = get_comments(
+				array(
+					'post_id'      => $product_id,
+					'author_email' => $author_email,
+					'type'         => 'review',
+					'count'        => true,
+				)
+			);
+
+			if ( 0 === (int) $existing ) {
+				return;
+			}
+		}
+
+		$order->update_meta_data( '_wc_review_request_completed_at', (string) time() );
+		$order->save();
 	}
 }
 
