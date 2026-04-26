@@ -1,0 +1,4 @@
+Significance: minor
+Type: add
+
+Add AJAX handler for submitting order reviews with per-row response status.
