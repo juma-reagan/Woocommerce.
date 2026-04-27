@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Fix legacy script shim loading strategy mismatch that breaks third-party payment gateways depending on legacy handles like jquery-payment

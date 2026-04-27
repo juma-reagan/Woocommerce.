@@ -232,4 +232,37 @@ class WC_Frontend_Scripts_Test extends WC_Unit_Test_Case {
 		$this->assertNotContains( 'cod', $data['gateways_with_custom_place_order_button'] );
 		$this->assertNotContains( 'cheque', $data['gateways_with_custom_place_order_button'] );
 	}
+
+	/**
+	 * Test that legacy script shim handles inherit the defer loading strategy.
+	 *
+	 * Third-party plugins depend on legacy handles (e.g. jquery-payment).
+	 * The legacy shim must use the same loading strategy as the real script
+	 * to avoid execution order issues in the dependency chain.
+	 */
+	public function test_legacy_script_handles_inherit_defer_strategy(): void {
+		// Register all WooCommerce scripts.
+		$reflection = new ReflectionClass( 'WC_Frontend_Scripts' );
+		$method     = $reflection->getMethod( 'register_scripts' );
+		$method->setAccessible( true );
+		$method->invoke( null );
+
+		$scripts       = WC_Frontend_Scripts::get_scripts();
+		$legacy_handles = array();
+
+		foreach ( $scripts as $name => $props ) {
+			if ( isset( $props['legacy_handle'] ) ) {
+				$legacy_handles[ $props['legacy_handle'] ] = $name;
+			}
+		}
+
+		$this->assertNotEmpty( $legacy_handles, 'There should be at least one legacy script handle registered.' );
+
+		foreach ( $legacy_handles as $legacy => $real ) {
+			$legacy_strategy = wp_scripts()->get_data( $legacy, 'strategy' );
+			$real_strategy   = wp_scripts()->get_data( $real, 'strategy' );
+
+			$this->assertSame( $real_strategy, $legacy_strategy, "Legacy handle '{$legacy}' should have the same loading strategy as real handle '{$real}'." );
+		}
+	}
 }
