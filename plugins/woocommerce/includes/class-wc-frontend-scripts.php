@@ -569,6 +569,18 @@ class WC_Frontend_Scripts {
 			}
 		}
 
+		// Endpoint-scoped: only load on My Account -> View Order.
+		if ( is_account_page() && is_wc_endpoint_url( 'view-order' ) ) {
+			self::enqueue_style(
+				'woocommerce-order-review',
+				self::get_asset_url( 'assets/css/order-review.css' ),
+				array(),
+				Constants::get_constant( 'WC_VERSION' ),
+				'all',
+				true
+			);
+		}
+
 		// Placeholder style.
 		wp_register_style( 'woocommerce-inline', false ); // phpcs:ignore
 		wp_enqueue_style( 'woocommerce-inline' );

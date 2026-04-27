@@ -24,6 +24,11 @@ $highlightext:      desaturate(lighten($highlight, 80%), 18%) !default;  // Text
 $contentbg:         #fff !default;                                     // Content BG - Tabs (active state)
 $subtext:           #767676 !default;                                  // small, breadcrumbs etc
 
+// Brand link color mapped from Figma design tokens (#3858e9).
+// Contrast ratio against white is ~6.85:1, which meets WCAG-AA for normal text
+// (≥ 4.5:1) but not AAA (≥ 7:1).
+$brand:             #3858e9 !default;
+
 // export vars as CSS vars
 :root {
 	--woocommerce: #{$woocommerce};
@@ -42,4 +47,5 @@ $subtext:           #767676 !default;                                  // small,
 	--wc-form-border-color: rgba(32, 7, 7, 0.8);
 	--wc-form-border-radius: 4px;
 	--wc-form-border-width: 1px;
+	--wc-brand-color: #{$brand};
 }
