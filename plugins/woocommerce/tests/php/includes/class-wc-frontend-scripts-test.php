@@ -241,13 +241,19 @@ class WC_Frontend_Scripts_Test extends WC_Unit_Test_Case {
 	 * to avoid execution order issues in the dependency chain.
 	 */
 	public function test_legacy_script_handles_inherit_defer_strategy(): void {
-		// Register all WooCommerce scripts.
+		// Register all WooCommerce scripts and retrieve the script definitions.
 		$reflection = new ReflectionClass( 'WC_Frontend_Scripts' );
-		$method     = $reflection->getMethod( 'register_scripts' );
-		$method->setAccessible( true );
-		$method->invoke( null );
 
-		$scripts       = WC_Frontend_Scripts::get_scripts();
+		$register_method = $reflection->getMethod( 'register_scripts' );
+		$register_method->setAccessible( true );
+		$register_method->invoke( null );
+
+		$get_scripts_method = $reflection->getMethod( 'get_scripts' );
+		$get_scripts_method->setAccessible( true );
+		$get_scripts_method->invoke( null );
+
+		$scripts = $get_scripts_method->invoke( null );
+
 		$legacy_handles = array();
 
 		foreach ( $scripts as $name => $props ) {
@@ -259,9 +265,10 @@ class WC_Frontend_Scripts_Test extends WC_Unit_Test_Case {
 		$this->assertNotEmpty( $legacy_handles, 'There should be at least one legacy script handle registered.' );
 
 		foreach ( $legacy_handles as $legacy => $real ) {
-			$legacy_strategy = wp_scripts()->get_data( $legacy, 'strategy' );
 			$real_strategy   = wp_scripts()->get_data( $real, 'strategy' );
+			$legacy_strategy = wp_scripts()->get_data( $legacy, 'strategy' );
 
+			$this->assertSame( 'defer', $real_strategy, "Real handle '{$real}' should use the defer strategy." );
 			$this->assertSame( $real_strategy, $legacy_strategy, "Legacy handle '{$legacy}' should have the same loading strategy as real handle '{$real}'." );
 		}
 	}
