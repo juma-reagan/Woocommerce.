@@ -1443,9 +1443,10 @@ jQuery( function ( $ ) {
 
 	// add a tooltip to the right of the product image meta box "Set product image" and "Add product gallery images"
 	const setProductImageLink = $( '#set-post-thumbnail' );
-	const tooltipMarkup = `<span class="woocommerce-help-tip" tabindex="0" aria-label="${
-		woocommerce_admin_meta_boxes.i18n_product_image_tip
-	}"></span>`;
+	const tooltipMarkup = document.createElement( 'span' );
+	tooltipMarkup.className = 'woocommerce-help-tip';
+	tooltipMarkup.tabIndex = 0;
+	tooltipMarkup.setAttribute( 'aria-label', woocommerce_admin_meta_boxes.i18n_product_image_tip );
 	const tooltipData = {
 		attribute: 'data-tip',
 		content: woocommerce_admin_meta_boxes.i18n_product_image_tip,
@@ -1456,7 +1457,7 @@ jQuery( function ( $ ) {
 	};
 
 	if ( setProductImageLink ) {
-		$( tooltipMarkup )
+		$( tooltipMarkup.cloneNode( true ) )
 			.insertAfter( setProductImageLink )
 			.tipTip( tooltipData );
 	}
@@ -1464,7 +1465,7 @@ jQuery( function ( $ ) {
 	const addProductImagesLink = $( '.add_product_images > a' );
 
 	if ( addProductImagesLink ) {
-		$( tooltipMarkup )
+		$( tooltipMarkup.cloneNode( true ) )
 			.insertAfter( addProductImagesLink )
 			.tipTip( tooltipData );
 	}
