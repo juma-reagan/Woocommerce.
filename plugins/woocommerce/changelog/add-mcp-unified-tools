@@ -1,0 +1,4 @@
+Significance: minor
+Type: enhancement
+
+Consolidate MCP tools to reduce context usage.
