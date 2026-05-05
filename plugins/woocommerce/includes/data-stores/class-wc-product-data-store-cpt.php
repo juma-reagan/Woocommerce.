@@ -648,6 +648,10 @@ class WC_Product_Data_Store_CPT extends WC_Data_Store_WP implements WC_Object_Da
 			// Ensure non-variable products never have attributes marked for variations.
 			if ( ! $product->is_type( ProductType::VARIABLE ) ) {
 				foreach ( $attributes as $attribute ) {
+					if ( ! $attribute instanceof WC_Product_Attribute ) {
+						continue;
+					}
+
 					if ( $attribute->get_variation() ) {
 						$attribute->set_variation( false );
 					}
