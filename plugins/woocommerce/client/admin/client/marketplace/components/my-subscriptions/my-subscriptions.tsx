@@ -3,7 +3,11 @@
  */
 import { Button } from '@wordpress/components';
 import { __ } from '@wordpress/i18n';
-import { createInterpolateElement, useContext } from '@wordpress/element';
+import {
+	createInterpolateElement,
+	useContext,
+	useState,
+} from '@wordpress/element';
 import { Icon, external } from '@wordpress/icons';
 import apiFetch from '@wordpress/api-fetch';
 
@@ -77,6 +81,90 @@ export default function MySubscriptions(): JSX.Element {
 		);
 	};
 
+	const [ isConnecting, setIsConnecting ] = useState( false );
+
+	/**
+	 * Attempts to connect to WooCommerce.com via Jetpack.
+	 * Returns true if successful, false if it failed (and should fall back to direct connect).
+	 */
+	const tryWccomConnectViaJetpack = async (): Promise< boolean > => {
+		try {
+			const response: { success: boolean; message?: string } =
+				await apiFetch( {
+					path: '/wc-admin/onboarding/plugins/wccom-connect-via-jetpack',
+					method: 'POST',
+				} );
+
+			if ( response?.success ) {
+				// Connection successful, reload the page to show connected state.
+				window.location.reload();
+				return true;
+			}
+		} catch ( error ) {
+			// Failed to connect via Jetpack, will fall back to direct connect.
+		}
+		return false;
+	};
+
+	/**
+	 * Redirects to Jetpack authorization flow.
+	 * After Jetpack auth completes, the server-side PHP handler will automatically
+	 * attempt to create the WCCOM connection via Jetpack.
+	 */
+	const redirectToJetpackAuth = async (): Promise< void > => {
+		const returnUrl = new URL( window.location.href );
+		returnUrl.searchParams.set( 'page', 'wc-admin' );
+		returnUrl.searchParams.set( 'tab', 'my-subscriptions' );
+		returnUrl.searchParams.set( 'path', '/extensions' );
+		returnUrl.searchParams.set( 'jp_wccom_connect', '1' );
+
+		const response: {
+			success: boolean;
+			errors: string[];
+			url: string;
+		} = await apiFetch( {
+			path: `/wc-admin/onboarding/plugins/jetpack-authorization-url?redirect_url=${ encodeURIComponent(
+				returnUrl.toString()
+			) }&from=woocommerce-onboarding`,
+			method: 'GET',
+		} );
+
+		if ( response?.url ) {
+			window.location.href = response.url;
+		}
+	};
+
+	/**
+	 * Handles the Connect button click.
+	 * Flow:
+	 * 1. If user is Jetpack connected, try to connect via Jetpack first.
+	 * 2. If user is not Jetpack connected, redirect to Jetpack auth.
+	 *    After Jetpack auth, the server-side PHP handler will attempt the WCCOM connection.
+	 * 3. On any failure, fall back to direct WCCOM connect.
+	 */
+	const handleConnect = async () => {
+		setIsConnecting( true );
+		try {
+			if ( wccomSettings?.isJetpackUserConnected ) {
+				// User is Jetpack connected, try to connect via Jetpack.
+				const success = await tryWccomConnectViaJetpack();
+				if ( success ) {
+					return;
+				}
+				// Fall back to direct WCCOM connect if Jetpack connect failed.
+				window.location.href = connectUrl();
+				return;
+			}
+
+			// User is not Jetpack connected, redirect to Jetpack auth.
+			// After auth, the server-side PHP handler will attempt WCCOM connection.
+			await redirectToJetpackAuth();
+		} catch ( error ) {
+			// Fall back to direct WCCOM connect on any error.
+			window.location.href = connectUrl();
+		}
+	};
+
 	if ( ! wccomSettings?.isConnected ) {
 		const connectMessage = __(
 			'Connect your WooCommerce.com account to get product updates, manage your subscriptions from your store admin, and get streamlined support.',
@@ -122,9 +210,16 @@ export default function MySubscriptions(): JSX.Element {
 					<p className="woocommerce-marketplace__my-subscriptions__description">
 						{ connectMessage }
 					</p>
-					<Button href={ connectUrl() } variant="primary">
-						{ __( 'Connect', 'woocommerce' ) }
-					</Button>
+					<div className="woocommerce-marketplace__my-subscriptions__buttons">
+						<Button
+							onClick={ handleConnect }
+							variant="primary"
+							isBusy={ isConnecting }
+							disabled={ isConnecting }
+						>
+							{ __( 'Connect', 'woocommerce' ) }
+						</Button>
+					</div>
 				</div>
 			</>
 		);
