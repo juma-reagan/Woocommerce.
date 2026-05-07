@@ -200,6 +200,48 @@ function emitSyncEvent( {
 	);
 }
 
+let lastServerCartHash: string | null = null;
+
+/**
+ * Persist the cart + hash to localStorage for instant paint on the next load.
+ */
+const writeCartToLocalStorage = (
+	cart: Cart,
+	cartHash?: string | null
+): void => {
+	try {
+		window.localStorage?.setItem(
+			'storeApiCartData',
+			JSON.stringify( cart )
+		);
+		if ( cartHash ) {
+			window.localStorage?.setItem( 'storeApiCartHash', cartHash );
+		}
+	} catch {}
+};
+
+/**
+ * Mirrors IAPI cart fetches into the @wordpress/data cart store so a single
+ * GET /cart hydrates both and the Redux resolver short-circuits. Reads the
+ * global `wp.data` because this script module can't import it directly.
+ */
+const pushCartToReduxStore = ( cart: Cart ): void => {
+	const data = ( window as unknown as { wp?: { data?: {
+		dispatch: ( key: string ) => {
+			receiveCart?: ( cart: Cart ) => void;
+			finishResolution?: ( name: string, args: unknown[] ) => void;
+		};
+	} } } ).wp?.data;
+	if ( ! data ) {
+		return;
+	}
+	try {
+		const cartDispatch = data.dispatch( 'wc/store/cart' );
+		cartDispatch.receiveCart?.( cart );
+		cartDispatch.finishResolution?.( 'getCartData', [] );
+	} catch {}
+};
+
 /**
  * Cart request queue singleton
  *
@@ -231,11 +273,16 @@ async function sendCartRequest(
 			},
 			commit: ( serverState ) => {
 				stateRef.cart = serverState;
+				writeCartToLocalStorage( serverState, lastServerCartHash );
+				pushCartToReduxStore( serverState );
 			},
 			fetchHandler: async ( ...args ) => {
 				const response = await fetch( ...args );
 				stateRef.nonce =
 					response.headers.get( 'Nonce' ) || stateRef.nonce;
+				lastServerCartHash =
+					response.headers.get( 'Cart-Hash' ) ||
+					lastServerCartHash;
 				return response;
 			},
 		} );
@@ -247,8 +294,40 @@ async function sendCartRequest(
 const universalLock =
 	'I acknowledge that using a private store means my plugin will inevitably break on the next store release.';
 
+const readCartFromLocalStorage = (): Store[ 'state' ][ 'cart' ] | null => {
+	try {
+		const raw = window.localStorage?.getItem( 'storeApiCartData' );
+		if ( ! raw ) {
+			return null;
+		}
+		const parsed = JSON.parse( raw ) as Store[ 'state' ][ 'cart' ];
+		if (
+			! parsed ||
+			typeof parsed !== 'object' ||
+			! Array.isArray( parsed.items )
+		) {
+			return null;
+		}
+		return parsed;
+	} catch {
+		return null;
+	}
+};
+
 // Todo: export this store once the store is public.
 const { state } = store< Store >( 'woocommerce', {}, { lock: universalLock } );
+
+// Seed scalar fields only. Seeding `items` causes a Preact hydration
+// mismatch against empty `data-wp-each` templates.
+if ( state.cart && state.cart.items.length === 0 ) {
+	const cachedCart = readCartFromLocalStorage();
+	if ( cachedCart && cachedCart.items.length > 0 ) {
+		state.cart.items_count = cachedCart.items_count;
+		state.cart.items_weight = cachedCart.items_weight;
+		state.cart.totals = cachedCart.totals;
+	}
+}
+
 const { actions } = store< Store >(
 	'woocommerce',
 	{
@@ -683,6 +762,13 @@ const { actions } = store< Store >(
 
 					// Updates the local cart.
 					state.cart = json;
+
+					writeCartToLocalStorage(
+						json,
+						res.headers.get( 'Cart-Hash' )
+					);
+
+					pushCartToReduxStore( json );
 
 					// Resets the timeout.
 					refreshTimeout = 3000;

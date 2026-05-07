@@ -101,4 +101,61 @@ class BlocksSharedStateTest extends \WC_Unit_Test_Case {
 		$this->assertArrayHasKey( 'nonOptimisticProperties', $config );
 		$this->assertSame( array(), $config['nonOptimisticProperties'] );
 	}
+
+	/**
+	 * @testdox should_hydrate returns true when the cdn_caching feature is disabled.
+	 */
+	public function test_should_hydrate_default_true_when_feature_disabled(): void {
+		update_option( 'woocommerce_blocks_enable_cdn_caching', 'no' );
+
+		$this->assertTrue( BlocksSharedState::should_hydrate() );
+		$this->assertTrue( BlocksSharedState::should_hydrate( 'woocommerce/cart' ) );
+	}
+
+	/**
+	 * @testdox should_hydrate returns false for logged-out users when the cdn_caching feature is enabled.
+	 */
+	public function test_should_hydrate_false_for_logged_out_when_feature_enabled(): void {
+		wp_set_current_user( 0 );
+		update_option( 'woocommerce_blocks_enable_cdn_caching', 'yes' );
+
+		$this->assertFalse( BlocksSharedState::should_hydrate() );
+
+		update_option( 'woocommerce_blocks_enable_cdn_caching', 'no' );
+	}
+
+	/**
+	 * @testdox should_hydrate returns true for logged-in users even when the cdn_caching feature is enabled.
+	 */
+	public function test_should_hydrate_true_for_logged_in_regardless_of_feature(): void {
+		$user_id = $this->factory()->user->create();
+		wp_set_current_user( $user_id );
+		update_option( 'woocommerce_blocks_enable_cdn_caching', 'yes' );
+
+		$this->assertTrue( BlocksSharedState::should_hydrate() );
+
+		update_option( 'woocommerce_blocks_enable_cdn_caching', 'no' );
+		wp_set_current_user( 0 );
+	}
+
+	/**
+	 * @testdox woocommerce_blocks_should_hydrate filter overrides the default and receives the namespace.
+	 */
+	public function test_should_hydrate_filter_overrides_default(): void {
+		wp_set_current_user( 0 );
+		update_option( 'woocommerce_blocks_enable_cdn_caching', 'yes' );
+
+		$received_namespace = null;
+		$filter             = function ( $default, $namespace ) use ( &$received_namespace ) {
+			$received_namespace = $namespace;
+			return true;
+		};
+		add_filter( 'woocommerce_blocks_should_hydrate', $filter, 10, 2 );
+
+		$this->assertTrue( BlocksSharedState::should_hydrate( 'woocommerce/cart' ) );
+		$this->assertSame( 'woocommerce/cart', $received_namespace );
+
+		remove_filter( 'woocommerce_blocks_should_hydrate', $filter, 10 );
+		update_option( 'woocommerce_blocks_enable_cdn_caching', 'no' );
+	}
 }

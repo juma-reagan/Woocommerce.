@@ -47,23 +47,37 @@ const Checkout = ( {
 	attributes: Attributes;
 	children: React.ReactChildren;
 } ): JSX.Element => {
-	const { hasOrder, customerId } = useSelect( ( select ) => {
-		const store = select( checkoutStore );
-		return {
-			hasOrder: store.hasOrder(),
-			customerId: store.getCustomerId(),
-		};
-	} );
+	const { hasOrder, customerId, checkoutIsResolving } = useSelect(
+		( select ) => {
+			const store = select( checkoutStore );
+			const coreDataStore = select( 'core/data' );
+			const hasStarted = coreDataStore.hasStartedResolution(
+				'wc/store/checkout',
+				'getCheckoutData',
+				[]
+			);
+			const hasFinished = coreDataStore.hasFinishedResolution(
+				'wc/store/checkout',
+				'getCheckoutData',
+				[]
+			);
+			return {
+				hasOrder: store.hasOrder(),
+				customerId: store.getCustomerId(),
+				checkoutIsResolving: hasStarted && ! hasFinished,
+			};
+		}
+	);
 	const { cartItems, cartIsLoading } = useStoreCart();
 
 	const { showFormStepNumbers } = attributes;
 
-	if ( ! cartIsLoading && cartItems.length === 0 ) {
-		return <EmptyCart />;
+	if ( cartIsLoading || ( ! hasOrder && checkoutIsResolving ) ) {
+		return <></>;
 	}
 
-	if ( ! hasOrder ) {
-		return <CheckoutOrderError />;
+	if ( cartItems.length === 0 ) {
+		return <EmptyCart />;
 	}
 
 	/**

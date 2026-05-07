@@ -199,13 +199,21 @@ class Checkout extends AbstractCartRoute {
 	 */
 	protected function get_route_response( \WP_REST_Request $request ) {
 		$this->create_or_update_draft_order( $request );
-		return $this->prepare_item_for_response(
-			(object) [
-				'order'          => $this->order,
-				'payment_result' => new PaymentResult(),
-			],
-			$request
-		);
+
+		$calc_totals = (bool) $request->get_param( '__experimental_calc_totals' );
+		$response    = [
+			'order'          => $this->order,
+			'payment_result' => new PaymentResult(),
+		];
+
+		// Clients opt-in to fresh totals + cart payload via this param,
+		// mirroring the PUT flow. Used by the CDN-cached checkout hydration.
+		if ( $calc_totals ) {
+			$this->cart_controller->calculate_totals();
+			$response['cart'] = $this->cart_controller->get_cart_instance();
+		}
+
+		return $this->prepare_item_for_response( (object) $response, $request );
 	}
 
 	/**
