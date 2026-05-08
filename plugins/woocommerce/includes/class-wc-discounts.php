@@ -809,6 +809,15 @@ class WC_Discounts {
 				}
 			}
 
+			/**
+			 * Filter the result of coupon product_ids validation.
+			 *
+			 * @since 10.8.0
+			 * @param bool      $valid Whether the coupon is valid.
+			 * @param WC_Coupon $coupon Coupon data.
+			 */
+			$valid = apply_filters( 'woocommerce_coupon_validate_product_ids', $valid, $coupon );
+
 			if ( ! $valid ) {
 				throw new Exception(
 					sprintf(
@@ -853,6 +862,15 @@ class WC_Discounts {
 					break;
 				}
 			}
+
+			/**
+			 * Filter the result of coupon product_categories validation.
+			 *
+			 * @since 10.8.0
+			 * @param bool      $valid Whether the coupon is valid.
+			 * @param WC_Coupon $coupon Coupon data.
+			 */
+			$valid = apply_filters( 'woocommerce_coupon_validate_product_categories', $valid, $coupon );
 
 			if ( ! $valid ) {
 				throw new Exception(
@@ -922,6 +940,15 @@ class WC_Discounts {
 					break;
 				}
 			}
+
+			/**
+			 * Filter the result of coupon excluded_items validation.
+			 *
+			 * @since 10.8.0
+			 * @param bool      $valid Whether the coupon is valid.
+			 * @param WC_Coupon $coupon Coupon data.
+			 */
+			$valid = apply_filters( 'woocommerce_coupon_validate_excluded_items', $valid, $coupon );
 
 			if ( ! $valid ) {
 				throw new Exception(
