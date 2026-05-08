@@ -55600,6 +55600,18 @@ parameters:
 			path: src/Blocks/Domain/Services/functions.php
 
 		-
+			message: '#^Function woocommerce_register_checkout_core_field_rules\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: src/Blocks/Domain/Services/functions.php
+
+		-
+			message: '#^Function __internal_woocommerce_blocks_deregister_core_field_rules\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: src/Blocks/Domain/Services/functions.php
+
+		-
 			message: '#^Method Automattic\\WooCommerce\\Blocks\\InboxNotifications\:\:delete_surface_cart_checkout_blocks_notification\(\) has no return type specified\.$#'
 			identifier: missingType.return
 			count: 1
