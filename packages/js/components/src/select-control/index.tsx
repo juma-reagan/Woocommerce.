@@ -222,6 +222,7 @@ export class SelectControl extends Component< Props, State > {
 	node: HTMLDivElement | null = null;
 	activePromise: Promise< void | Option[] > | null = null;
 	cacheSearchOptions: Option[] = [];
+	lastSearchQuery: string | null = null;
 
 	constructor( props: Props ) {
 		super( props );
@@ -257,6 +258,13 @@ export class SelectControl extends Component< Props, State > {
 		}
 	}
 
+	componentWillUnmount() {
+		// Cancel any pending debounced search to avoid requests after unmount.
+		if ( this.updateSearchOptions.cancel ) {
+			this.updateSearchOptions.cancel();
+		}
+	}
+
 	bindNode( node: HTMLDivElement ) {
 		this.node = node;
 	}
@@ -264,6 +272,10 @@ export class SelectControl extends Component< Props, State > {
 	reset( selected: Selected | Option[] | undefined = this.getSelected() ) {
 		const { multiple, excludeSelectedOptions } = this.props;
 		const newState = { ...initialState };
+
+		// Reset the last search query so future searches with the same
+		// query are allowed (e.g., after selecting an option).
+		this.lastSearchQuery = null;
 		// Reset selectedIndex if single selection.
 		if (
 			! multiple &&
@@ -471,6 +483,18 @@ export class SelectControl extends Component< Props, State > {
 	}
 
 	search( query: string | null ) {
+		// Skip if the query hasn't changed to prevent duplicate API requests
+		// (e.g., from focus events re-triggering the same search).
+		if (
+			query === this.lastSearchQuery &&
+			query !== null &&
+			query !== ''
+		) {
+			return;
+		}
+
+		this.lastSearchQuery = query;
+
 		const cacheSearchOptions = this.cacheSearchOptions || [];
 		const searchOptions =
 			query !== null && ! query.length && ! this.props.hideBeforeSearch
