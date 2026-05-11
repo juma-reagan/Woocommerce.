@@ -223,6 +223,7 @@ export class SelectControl extends Component< Props, State > {
 	activePromise: Promise< void | Option[] > | null = null;
 	cacheSearchOptions: Option[] = [];
 	lastSearchQuery: string | null = null;
+	isUnmounted = false;
 
 	constructor( props: Props ) {
 		super( props );
@@ -259,6 +260,7 @@ export class SelectControl extends Component< Props, State > {
 	}
 
 	componentWillUnmount() {
+		this.isUnmounted = true;
 		// Cancel any pending debounced search to avoid requests after unmount.
 		if ( this.updateSearchOptions.cancel ) {
 			this.updateSearchOptions.cancel();
@@ -527,6 +529,9 @@ export class SelectControl extends Component< Props, State > {
 		const promise = ( this.activePromise = Promise.resolve(
 			onSearch!( options, query )
 		).then( ( promiseOptions ) => {
+			if ( this.isUnmounted ) {
+				return;
+			}
 			if ( promise !== this.activePromise ) {
 				// Another promise has become active since this one was asked to resolve, so do nothing,
 				// or else we might end triggering a race condition updating the state.
