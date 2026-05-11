@@ -224,6 +224,7 @@ export class SelectControl extends Component< Props, State > {
 	cacheSearchOptions: Option[] = [];
 	lastSearchQuery: string | null = null;
 	isUnmounted = false;
+	debouncedUpdateSearchOptions: ReturnType< typeof debounce >;
 
 	constructor( props: Props ) {
 		super( props );
@@ -242,7 +243,7 @@ export class SelectControl extends Component< Props, State > {
 		this.decrementSelectedIndex = this.decrementSelectedIndex.bind( this );
 		this.incrementSelectedIndex = this.incrementSelectedIndex.bind( this );
 		this.onAutofillChange = this.onAutofillChange.bind( this );
-		this.updateSearchOptions = debounce(
+		this.debouncedUpdateSearchOptions = debounce(
 			this.updateSearchOptions.bind( this ),
 			props.searchDebounceTime
 		);
@@ -262,9 +263,7 @@ export class SelectControl extends Component< Props, State > {
 	componentWillUnmount() {
 		this.isUnmounted = true;
 		// Cancel any pending debounced search to avoid requests after unmount.
-		if ( this.updateSearchOptions.cancel ) {
-			this.updateSearchOptions.cancel();
-		}
+		this.debouncedUpdateSearchOptions.cancel();
 	}
 
 	bindNode( node: HTMLDivElement ) {
@@ -520,7 +519,7 @@ export class SelectControl extends Component< Props, State > {
 			}
 		);
 
-		this.updateSearchOptions( query );
+		this.debouncedUpdateSearchOptions( query );
 	}
 
 	updateSearchOptions( query: string | null ) {
@@ -647,7 +646,7 @@ export class SelectControl extends Component< Props, State > {
 					selected={ this.getSelected() }
 					onChange={ this.setNewValue }
 					setExpanded={ this.setExpanded }
-					updateSearchOptions={ this.updateSearchOptions }
+					updateSearchOptions={ this.debouncedUpdateSearchOptions }
 					decrementSelectedIndex={ this.decrementSelectedIndex }
 					incrementSelectedIndex={ this.incrementSelectedIndex }
 					showClearButton={ this.props.showClearButton }
