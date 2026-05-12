@@ -637,6 +637,9 @@ class WC_Gateway_Paypal extends WC_Payment_Gateway {
 			$paypal_request = new PayPalRequest( $this );
 
 			$paypal_order = $paypal_request->create_paypal_order( $order );
+			if ( isset( $paypal_order['localized_error_message'] ) ) {
+				throw new Exception( $paypal_order['localized_error_message'] ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- 'localized_error_message' is already escaped.
+			}
 			if ( ! $paypal_order || empty( $paypal_order['id'] ) || empty( $paypal_order['redirect_url'] ) ) {
 				throw new Exception(
 					esc_html__( 'We are unable to process your PayPal payment at this time. Please try again or use a different payment method.', 'woocommerce' )

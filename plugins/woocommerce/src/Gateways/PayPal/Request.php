@@ -6,6 +6,7 @@ namespace Automattic\WooCommerce\Gateways\PayPal;
 
 use Exception;
 use WC_Order;
+use Automattic\WooCommerce\Gateways\PayPal\PayPalStandardException;
 use Automattic\WooCommerce\Gateways\PayPal\Constants as PayPalConstants;
 use Automattic\WooCommerce\Gateways\PayPal\AddressRequirements as PayPalAddressRequirements;
 use Automattic\WooCommerce\Gateways\PayPal\Helper as PayPalHelper;
@@ -76,7 +77,10 @@ class Request {
 	 * @param string   $payment_source The payment source.
 	 * @param array    $js_sdk_params Extra parameters for a PayPal JS SDK (Buttons) request.
 	 * @return array|null
-	 * @throws Exception If the PayPal order creation fails.
+	 *
+	 * @throws \Throwable If an unexpected upstream error occurs.
+	 *
+	 * @phpcs:ignore Squiz.Commenting.FunctionCommentThrowTag.Missing -- Ignore the throw tag for PayPalStandardException as we wrap the throw in a try/catch.
 	 */
 	public function create_paypal_order(
 		WC_Order $order,
@@ -101,11 +105,17 @@ class Request {
 			$response     = $this->send_wpcom_proxy_request( 'POST', self::WPCOM_PROXY_ORDER_ENDPOINT, $request_body );
 
 			if ( is_wp_error( $response ) ) {
-				throw new Exception( 'PayPal order creation failed. Response error: ' . $response->get_error_message() );
+				throw new PayPalStandardException(
+					'PayPal order creation failed. Response error: ' . $response->get_error_message(),
+					__( 'We were unable to connect to PayPal. Please try again.', 'woocommerce' )
+				);
 			}
 
 			if ( ! is_array( $response ) ) {
-				throw new Exception( 'PayPal order creation failed. Invalid response type.' );
+				throw new PayPalStandardException(
+					'PayPal order creation failed. Invalid response type.',
+					__( 'We received an unexpected response from PayPal. Please try again.', 'woocommerce' )
+				);
 			}
 
 			$http_code     = wp_remote_retrieve_response_code( $response );
@@ -135,7 +145,10 @@ class Request {
 
 			if ( ! in_array( $http_code, array( 200, 201 ), true ) ) {
 				$paypal_debug_id = isset( $response_data['debug_id'] ) ? $response_data['debug_id'] : null;
-				throw new Exception( 'PayPal order creation failed. Response status: ' . $http_code . '. Response body: ' . $body );
+				throw new PayPalStandardException(
+					'PayPal order creation failed. Response status: ' . $http_code . '. Response body: ' . $body,
+					__( 'PayPal was unable to process your payment. Please try again or use a different payment method.', 'woocommerce' )
+				);
 			}
 
 			$redirect_url = null;
@@ -143,7 +156,10 @@ class Request {
 				// We only need an approve link for the classic, redirect flow.
 				$redirect_url = $this->get_approve_link( $http_code, $response_data );
 				if ( empty( $redirect_url ) ) {
-					throw new Exception( 'PayPal order creation failed. Missing approval link.' );
+					throw new PayPalStandardException(
+						'PayPal order creation failed. Missing approval link.',
+						__( 'We could not retrieve the PayPal approval link. Please try again.', 'woocommerce' )
+					);
 				}
 			}
 
@@ -162,7 +178,7 @@ class Request {
 				'id'           => $response_data['id'],
 				'redirect_url' => $redirect_url,
 			);
-		} catch ( Exception $e ) {
+		} catch ( PayPalStandardException $e ) {
 			\WC_Gateway_Paypal::log( $e->getMessage() );
 			if ( $paypal_debug_id ) {
 				$order->add_order_note(
@@ -173,7 +189,12 @@ class Request {
 					)
 				);
 			}
-			return null;
+			return array( 'localized_error_message' => $e->get_localized_message() );
+		} catch ( \Exception $e ) {
+			\WC_Gateway_Paypal::log( $e->getMessage() );
+			return array(
+				'localized_error_message' => __( 'We couldn\'t create your PayPal order. Please try again or choose another payment method.', 'woocommerce' ),
+			);
 		}
 	}
 
@@ -182,8 +203,7 @@ class Request {
 	 *
 	 * @param string $paypal_order_id The ID of the PayPal order.
 	 * @return array
-	 * @throws Exception If the PayPal order details request fails.
-	 * @throws Exception If the PayPal order details are not found.
+	 * @throws PayPalStandardException If the PayPal order details request fails.
 	 */
 	public function get_paypal_order_details( string $paypal_order_id ): array {
 		$request_body = array(
@@ -191,7 +211,7 @@ class Request {
 		);
 		$response     = $this->send_wpcom_proxy_request( 'GET', self::WPCOM_PROXY_ORDER_ENDPOINT . '/' . $paypal_order_id, $request_body );
 		if ( is_wp_error( $response ) ) {
-			throw new Exception( 'PayPal order details request failed: ' . esc_html( $response->get_error_message() ) );
+			throw new PayPalStandardException( 'PayPal order details request failed: ' . esc_html( $response->get_error_message() ) );
 		}
 
 		$http_code     = wp_remote_retrieve_response_code( $response );
@@ -201,7 +221,7 @@ class Request {
 		if ( 200 !== $http_code ) {
 			$debug_id = isset( $response_data['debug_id'] ) ? $response_data['debug_id'] : null;
 			$message  = 'PayPal order details request failed. HTTP ' . (int) $http_code . ( $debug_id ? '. Debug ID: ' . $debug_id : '' );
-			throw new Exception( esc_html( $message ) );
+			throw new PayPalStandardException( esc_html( $message ) );
 		}
 
 		return $response_data;
@@ -217,7 +237,10 @@ class Request {
 	 * @param string        $action The action to perform. Either 'authorize' or 'capture'.
 	 * @param bool          $is_retry Whether the payment is being retried.
 	 * @return void
-	 * @throws Exception If the PayPal payment authorization or capture fails.
+	 *
+	 * @throws \Throwable If an unexpected upstream error occurs.
+	 *
+	 * @phpcs:ignore Squiz.Commenting.FunctionCommentThrowTag.Missing -- Ignore the throw tag for PayPalStandardException as we wrap the throw in a try/catch.
 	 */
 	public function authorize_or_capture_payment( ?WC_Order $order, ?string $action_url, string $action = PayPalConstants::PAYMENT_ACTION_CAPTURE, bool $is_retry = false ): void {
 		if ( ! $order ) {
@@ -263,7 +286,7 @@ class Request {
 			$response = $this->send_wpcom_proxy_request( 'POST', $endpoint, $request_body );
 
 			if ( is_wp_error( $response ) ) {
-				throw new Exception( 'PayPal ' . $action . ' payment request failed. Response error: ' . $response->get_error_message() );
+				throw new PayPalStandardException( 'PayPal ' . $action . ' payment request failed. Response error: ' . $response->get_error_message() );
 			}
 
 			$http_code     = wp_remote_retrieve_response_code( $response );
@@ -282,9 +305,9 @@ class Request {
 
 			if ( 200 !== $http_code && 201 !== $http_code ) {
 				$paypal_debug_id = isset( $response_data['debug_id'] ) ? $response_data['debug_id'] : null;
-				throw new Exception( 'PayPal ' . $action . ' payment failed. Response status: ' . $http_code . '. Response body: ' . $body );
+				throw new PayPalStandardException( 'PayPal ' . $action . ' payment failed. Response status: ' . $http_code . '. Response body: ' . $body );
 			}
-		} catch ( Exception $e ) {
+		} catch ( PayPalStandardException $e ) {
 			\WC_Gateway_Paypal::log( $e->getMessage() );
 			$note_message = sprintf(
 				/* translators: %1$s: Action, %2$s: PayPal order ID */
@@ -313,7 +336,10 @@ class Request {
 	 *
 	 * @param WC_Order|null $order Order object.
 	 * @return void
-	 * @throws Exception If the PayPal payment capture fails.
+	 *
+	 * @throws \Throwable If an unexpected upstream error occurs.
+	 *
+	 * @phpcs:ignore Squiz.Commenting.FunctionCommentThrowTag.Missing -- Ignore the throw tag for PayPalStandardException as we wrap the throw in a try/catch.
 	 */
 	public function capture_authorized_payment( ?WC_Order $order ): void {
 		if ( ! $order ) {
@@ -373,7 +399,7 @@ class Request {
 			$response     = $this->send_wpcom_proxy_request( 'POST', self::WPCOM_PROXY_PAYMENT_CAPTURE_AUTH_ENDPOINT, $request_body );
 
 			if ( is_wp_error( $response ) ) {
-				throw new Exception( 'PayPal capture payment request failed. Response error: ' . $response->get_error_message() );
+				throw new PayPalStandardException( 'PayPal capture payment request failed. Response error: ' . $response->get_error_message() );
 			}
 
 			$http_code             = wp_remote_retrieve_response_code( $response );
@@ -384,13 +410,13 @@ class Request {
 
 			if ( 200 !== $http_code && 201 !== $http_code && ! $auth_already_captured ) {
 				$paypal_debug_id = isset( $response_data['debug_id'] ) ? $response_data['debug_id'] : null;
-				throw new Exception( 'PayPal capture payment failed. Response status: ' . $http_code . '. Response body: ' . $body );
+				throw new PayPalStandardException( 'PayPal capture payment failed. Response status: ' . $http_code . '. Response body: ' . $body );
 			}
 
 			// Set custom status for successful capture response, or if the authorization was already captured.
 			$order->update_meta_data( PayPalConstants::PAYPAL_ORDER_META_STATUS, PayPalConstants::STATUS_CAPTURED );
 			$order->save();
-		} catch ( Exception $e ) {
+		} catch ( PayPalStandardException $e ) {
 			\WC_Gateway_Paypal::log( $e->getMessage() );
 
 			$note_message = sprintf(
@@ -440,7 +466,10 @@ class Request {
 	 * @param string   $action_url The action URL.
 	 * @param string   $action The action.
 	 * @return void
-	 * @throws Exception If the PayPal patch invoice_id request fails.
+	 *
+	 * @throws \Throwable If an unexpected upstream error occurs.
+	 *
+	 * @phpcs:ignore Squiz.Commenting.FunctionCommentThrowTag.Missing -- Ignore the throw tag for PayPalStandardException as we wrap the throw in a try/catch.
 	 */
 	private function handle_duplicate_invoice_id( WC_Order $order, string $paypal_order_id, string $action_url, string $action ): void {
 		$new_invoice_id = $this->generate_paypal_invoice_id_with_unique_suffix( $order );
@@ -462,7 +491,7 @@ class Request {
 			$response = $this->send_wpcom_proxy_request( 'PATCH', self::WPCOM_PROXY_ORDER_ENDPOINT . '/' . $paypal_order_id, $request_body );
 
 			if ( is_wp_error( $response ) ) {
-				throw new Exception( 'PayPal patch invoice_id request failed. Response error: ' . $response->get_error_message() );
+				throw new PayPalStandardException( 'PayPal patch invoice_id request failed. Response error: ' . $response->get_error_message() );
 			}
 
 			$http_code     = wp_remote_retrieve_response_code( $response );
@@ -471,7 +500,7 @@ class Request {
 
 			if ( 200 !== $http_code && 204 !== $http_code ) {
 				\WC_Gateway_Paypal::log( 'PayPal patch invoice_id failed. Response status: ' . $http_code . '. Response body: ' . $body );
-				throw new Exception( 'Failed to patch PayPal order invoice_id. Response status: ' . $http_code );
+				throw new PayPalStandardException( 'Failed to patch PayPal order invoice_id. Response status: ' . $http_code );
 			}
 
 			\WC_Gateway_Paypal::log( 'Successfully patched PayPal order invoice_id. PayPal Order ID: ' . $paypal_order_id . '. New invoice_id: ' . $new_invoice_id . '. Order ID: ' . $order->get_id() );
@@ -487,10 +516,9 @@ class Request {
 
 			// Retry authorizing or capturing the payment after patching the invoice_id.
 			$this->authorize_or_capture_payment( $order, $action_url, $action, true );
-		} catch ( Exception $e ) {
+		} catch ( PayPalStandardException $e ) {
 			\WC_Gateway_Paypal::log( $e->getMessage() );
-			// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped
-			throw new Exception( $e->getMessage() );
+			throw $e;
 		}
 	}
 
@@ -593,7 +621,7 @@ class Request {
 					$order->save();
 					return null;
 				}
-			} catch ( Exception $e ) {
+			} catch ( PayPalStandardException $e ) {
 				\WC_Gateway_Paypal::log( 'Error retrieving authorization ID from PayPal order details. Order ID: ' . $order->get_id() . '. Error: ' . $e->getMessage() );
 				return null;
 			}
@@ -662,7 +690,7 @@ class Request {
 	 * @param array    $js_sdk_params Extra parameters for a PayPal JS SDK (Buttons) request.
 	 * @return array
 	 *
-	 * @throws Exception If the order items cannot be built.
+	 * @throws PayPalStandardException If the order request params cannot be built.
 	 */
 	private function get_paypal_create_order_request_params( WC_Order $order, string $payment_source, array $js_sdk_params ): array {
 		$payee_email         = sanitize_email( (string) $this->gateway->get_option( 'email' ) );
@@ -681,14 +709,20 @@ class Request {
 			PayPalConstants::SUPPORTED_CURRENCIES
 		);
 		if ( ! in_array( strtoupper( $order->get_currency() ), $supported_currencies, true ) ) {
-			throw new Exception( 'Currency is not supported by PayPal. Order ID: ' . esc_html( (string) $order->get_id() ) );
+			throw new PayPalStandardException(
+				'Currency is not supported by PayPal. Order ID: ' . esc_html( (string) $order->get_id() ),
+				__( 'Your order currency is not supported by PayPal. Please use a different payment method.', 'woocommerce' ) // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Escaped centrally in PayPalStandardException::get_localized_message().
+			);
 		}
 
 		$purchase_unit_amount = $this->get_paypal_order_purchase_unit_amount( $order );
 		if ( $purchase_unit_amount['value'] <= 0 ) {
 			// If we cannot build purchase unit amount (e.g. negative or zero order total),
 			// we should not proceed with the create-order request.
-			throw new Exception( 'Cannot build PayPal order purchase unit amount. Order total is not valid. Order ID: ' . esc_html( (string) $order->get_id() ) . ', Total: ' . esc_html( (string) $purchase_unit_amount['value'] ) );
+			throw new PayPalStandardException(
+				'Cannot build PayPal order purchase unit amount. Order total is not valid. Order ID: ' . esc_html( (string) $order->get_id() ) . ', Total: ' . esc_html( (string) $purchase_unit_amount['value'] ),
+				__( 'Your order total is invalid and cannot be processed by PayPal. Please review your cart.', 'woocommerce' ) // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Escaped centrally in PayPalStandardException::get_localized_message().
+			);
 		}
 
 		$order_items = $this->get_paypal_order_items( $order );
@@ -786,8 +820,11 @@ class Request {
 			$params['purchase_units'][0]['shipping'] = $shipping;
 		} elseif ( PayPalConstants::SHIPPING_SET_PROVIDED_ADDRESS === $shipping_preference ) {
 			// If the shipping preference is set to SET_PROVIDED_ADDRESS, but no shipping information is provided, PayPal create order request will fail.
-			// Throw an exception to prevent the request from being sent.
-			throw new Exception( 'Shipping address is required for PayPal create-order request. Order ID: ' . esc_html( (string) $order->get_id() ) );
+			// Throw a PayPalStandardException to prevent the request from being sent.
+			throw new PayPalStandardException(
+				'Shipping address is required for PayPal create-order request. Order ID: ' . esc_html( (string) $order->get_id() ),
+				__( 'A valid shipping address is required to complete your PayPal payment.', 'woocommerce' ) // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Escaped centrally in PayPalStandardException::get_localized_message().
+			);
 		}
 
 		return $params;
@@ -836,7 +873,7 @@ class Request {
 	 *
 	 * @param WC_Order $order Order object.
 	 * @return string
-	 * @throws Exception If the custom ID is too long.
+	 * @throws PayPalStandardException If the custom ID cannot be built.
 	 */
 	private function get_paypal_order_custom_id( WC_Order $order ): string {
 		$custom_id = wp_json_encode(
@@ -851,11 +888,17 @@ class Request {
 		);
 
 		if ( false === $custom_id ) {
-			throw new Exception( 'Failed to encode custom ID.' );
+			throw new PayPalStandardException(
+				'Failed to encode custom ID.',
+				__( 'We were unable to prepare your PayPal order. Please try again.', 'woocommerce' ) // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Escaped centrally in PayPalStandardException::get_localized_message().
+			);
 		}
 
 		if ( strlen( $custom_id ) > 255 ) {
-			throw new Exception( 'PayPal order custom ID is too long. Max length is 255 chars.' );
+			throw new PayPalStandardException(
+				'PayPal order custom ID is too long. Max length is 255 chars.',
+				__( 'We were unable to prepare your PayPal order. Please try again.', 'woocommerce' ) // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Escaped centrally in PayPalStandardException::get_localized_message().
+			);
 		}
 
 		return $custom_id ? $custom_id : '';
@@ -962,6 +1005,7 @@ class Request {
 	 * @param WC_Order $order Order object.
 	 * @return array|null Returns null if the shipping is not required,
 	 *  or the address is not set, or is incomplete.
+	 * @throws PayPalStandardException If the shipping information cannot be built.
 	 */
 	private function get_paypal_order_shipping( WC_Order $order ): ?array {
 		if ( ! $order->needs_shipping() ) {
@@ -1046,9 +1090,10 @@ class Request {
 	 * Normalize PayPal order shipping country code.
 	 *
 	 * @param string $country_code Country code to normalize.
-	 * @return string|null
+	 * @return string
+	 * @throws PayPalStandardException If the country code is invalid.
 	 */
-	private function normalize_paypal_order_shipping_country_code( string $country_code ): ?string {
+	private function normalize_paypal_order_shipping_country_code( string $country_code ): string {
 		// Normalize to uppercase.
 		$code = strtoupper( trim( (string) $country_code ) );
 
@@ -1058,8 +1103,10 @@ class Request {
 				return $code;
 			}
 
-			\WC_Gateway_Paypal::log( sprintf( 'Invalid country code: %s', $code ) );
-			return null;
+			throw new PayPalStandardException(
+				sprintf( 'Invalid alpha-2 country code: %s', esc_html( $code ) ),
+				__( 'The country code you entered is not supported by PayPal. Please use a different country.', 'woocommerce' ) // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Escaped centrally in PayPalStandardException::get_localized_message().
+			);
 		}
 
 		// Log when we get an unexpected country code length.
@@ -1074,12 +1121,16 @@ class Request {
 		// Check if it's a valid alpha-3 code.
 		$alpha2 = WC()->countries->get_country_from_alpha_3_code( $code );
 		if ( null === $alpha2 ) {
-			\WC_Gateway_Paypal::log( sprintf( 'Invalid alpha-3 country code: %s', $code ), 'error' );
-			return null;
+			throw new PayPalStandardException(
+				sprintf( 'Invalid alpha-3 country code: %s', esc_html( $code ) ),
+				__( 'The country code you entered is not supported by PayPal. Please use a different country.', 'woocommerce' ) // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Escaped centrally in PayPalStandardException::get_localized_message().
+			);
 		}
 		if ( ! PayPalHelper::is_country_supported_by_paypal( $alpha2 ) ) {
-			\WC_Gateway_Paypal::log( sprintf( 'Country not supported by PayPal: %s (resolved from alpha-3: %s)', $alpha2, $code ) );
-			return null;
+			throw new PayPalStandardException(
+				sprintf( 'Country not supported by PayPal: %s (resolved from alpha-3: %s)', esc_html( $alpha2 ), esc_html( $code ) ),
+				__( 'The country code you entered is not supported by PayPal. Please use a different country.', 'woocommerce' ) // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Escaped centrally in PayPalStandardException::get_localized_message().
+			);
 		}
 
 		return $alpha2;
@@ -1122,7 +1173,10 @@ class Request {
 	 * Fetch the PayPal client-id from the Transact platform.
 	 *
 	 * @return string|null The PayPal client-id, or null if the request fails.
-	 * @throws Exception If the request fails.
+	 *
+	 * @throws \Throwable If an unexpected upstream error occurs.
+	 *
+	 * @phpcs:ignore Squiz.Commenting.FunctionCommentThrowTag.Missing -- Ignore the throw tag for PayPalStandardException as we wrap the throw in a try/catch.
 	 */
 	public function fetch_paypal_client_id(): ?string {
 		try {
@@ -1133,7 +1187,7 @@ class Request {
 			$response = $this->send_wpcom_proxy_request( 'GET', self::WPCOM_PROXY_CLIENT_ID_ENDPOINT, $request_body );
 
 			if ( is_wp_error( $response ) ) {
-				throw new Exception( 'Failed to fetch the client ID. Response error: ' . $response->get_error_message() );
+				throw new PayPalStandardException( 'Failed to fetch the client ID. Response error: ' . $response->get_error_message() );
 			}
 
 			$http_code     = wp_remote_retrieve_response_code( $response );
@@ -1141,11 +1195,11 @@ class Request {
 			$response_data = json_decode( $body, true );
 
 			if ( 200 !== $http_code ) {
-				throw new Exception( 'Failed to fetch the client ID. Response status: ' . $http_code . '. Response body: ' . $body );
+				throw new PayPalStandardException( 'Failed to fetch the client ID. Response status: ' . $http_code . '. Response body: ' . $body );
 			}
 
 			return $response_data['client_id'] ?? null;
-		} catch ( Exception $e ) {
+		} catch ( PayPalStandardException $e ) {
 			\WC_Gateway_Paypal::log( $e->getMessage() );
 			return null;
 		}
@@ -1159,13 +1213,13 @@ class Request {
 	 * @param array  $request_body The request body.
 	 *
 	 * @return array|\WP_Error The API response body, or WP_Error if the request fails.
-	 * @throws Exception If the site ID is not found.
+	 * @throws PayPalStandardException If the site ID is not found.
 	 */
 	private function send_wpcom_proxy_request( string $method, string $endpoint, array $request_body ) {
 		$site_id = \Jetpack_Options::get_option( 'id' );
 		if ( ! $site_id ) {
 			\WC_Gateway_Paypal::log( sprintf( 'Site ID not found. Cannot send request to %s.', $endpoint ) );
-			throw new Exception( 'Site ID not found. Cannot send proxy request.' );
+			throw new PayPalStandardException( 'Site ID not found. Cannot send proxy request.' );
 		}
 
 		if ( 'GET' === $method ) {

@@ -1,6 +1,7 @@
 jQuery(function ($) {
 	const containerSelector = 'paypal-standard-container';
 	let orderReceivedUrl = '';
+	let createOrderError = '';
 	let orderId = '';
 	let orderKey = '';
 	let productPageCartData = {};
@@ -94,6 +95,8 @@ jQuery(function ($) {
 		const buttons = paypal.Buttons( {
 			appSwitchWhenAvailable: true,
 			async createOrder( data ) {
+				// Reset the create order error.
+				createOrderError = '';
 				// If we're inside the product page, we need to manage the cart contents
 				// ourselves.
 				if ( paypal_standard.is_product_page ) {
@@ -141,6 +144,7 @@ jQuery(function ($) {
 
 					return paypalResponseData.paypal_order_id;
 				} catch ( error ) {
+					createOrderError = error && error.error_message;
 					// eslint-disable-next-line no-console
 					console.error( 'Failed to create order', error );
 					return null;
@@ -185,7 +189,8 @@ jQuery(function ($) {
 			},
 
 			onError: function ( error ) {
-				const sanitizedErrorMessage = $( '<div>' ).text( error.message || paypal_standard.generic_error_message ).html();
+				const errorMessage = createOrderError || ( error && error.message ) || paypal_standard.generic_error_message;
+				const sanitizedErrorMessage = $( '<div>' ).text( errorMessage ).html();
 				const messageWrapper =
 					'<ul class="woocommerce-error" role="alert"><li>' +
 						sanitizedErrorMessage +
