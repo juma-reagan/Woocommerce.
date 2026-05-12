@@ -63,6 +63,8 @@
 		"react-dom": "18.3.x"
 	},
 	"devDependencies": {
+		"@swc/cli": "0.5.x",
+		"@swc/core": "1.15.x",
 		"@babel/core": "7.25.7",
 		"@babel/runtime": "7.25.7",
 		"@testing-library/dom": "^10.4.x",
@@ -169,10 +171,10 @@
 			"service": true
 		},
 		"build:project:cjs": {
-			"command": "tsc --project tsconfig-cjs.json --noCheck",
+			"command": "swc src/ --out-dir build/ --strip-leading-paths --copy-files --ignore '**/*.scss' --ignore '**/*.md'",
 			"clean": "if-file-deleted",
 			"files": [
-				"tsconfig-cjs.json",
+				".swcrc",
 				"src/**/*.{js,jsx,ts,tsx}",
 				"typings/**/*.ts"
 			],
@@ -184,7 +186,7 @@
 			]
 		},
 		"watch:build:project:cjs": {
-			"command": "tsc --project tsconfig-cjs.json --watch --noCheck",
+			"command": "swc src/ --out-dir build/ --strip-leading-paths --copy-files --ignore '**/*.scss' --ignore '**/*.md' --watch",
 			"service": true
 		},
 		"build:project:esm": {
