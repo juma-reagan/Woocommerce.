@@ -9,6 +9,8 @@ import {
 import { getFieldLabel, isPostcode } from '@woocommerce/blocks-checkout';
 import {
 	AddressFormValues,
+	BillingAddress,
+	ShippingAddress,
 	ContactFormValues,
 	FormFields,
 	FormType,
@@ -114,7 +116,8 @@ export const useFormValidation = (
 	}
 
 	let values:
-		| AddressFormValues
+		| BillingAddress
+		| ShippingAddress
 		| ContactFormValues
 		| OrderFormValues
 		| Record< string, never >;
@@ -135,6 +138,12 @@ export const useFormValidation = (
 				values = {};
 				break;
 		}
+	}
+
+	// Only set email on values if formFields contains 'email' and values supports 'email'.
+	if ( formFields.some( ( field ) => field.key === 'email' ) ) {
+		( values as ContactFormValues & { email: string } ).email =
+			data.customer.billing_address.email || '';
 	}
 
 	const partialSchema = formFields.reduce<
