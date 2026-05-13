@@ -20,6 +20,11 @@ import {
 	getSelectionFromPostId,
 } from '../product-list/utils';
 import type { ProductEntityRecord } from '../fields/types';
+import {
+	useLegacyFields,
+	insertLegacyFields,
+	useVariationMeta,
+} from '../fields/legacy';
 import { unlock } from '../lock-unlock';
 import {
 	buildMergedProductEditData,
@@ -29,8 +34,10 @@ import {
 	getProductEditFields,
 	getVisibleProductEditFields,
 	isProductVariation,
+	mergeVariationMeta,
 } from './utils';
 import { saveSelectedProducts } from './save';
+import { VARIATION_LEGACY_HOOK_MAP } from '../variation-view/legacy-hooks';
 
 const { useHistory, useLocation } = unlock( routerPrivateApis );
 
@@ -85,9 +92,38 @@ function ProductEditForm( {
 	onChange,
 	selectedProducts,
 }: ProductEditFormProps ) {
+	const hasVariations = selectedProducts.every( isProductVariation );
+	const { fieldsByHook } = useLegacyFields(
+		hasVariations ? VARIATION_LEGACY_HOOK_MAP : {}
+	);
+
+	const firstVariation = hasVariations ? selectedProducts[ 0 ] : undefined;
+	const variationMeta = useVariationMeta(
+		firstVariation?.parent_id,
+		firstVariation?.id
+	);
+
+	const fieldsWithLegacy =
+		hasVariations && Object.keys( fieldsByHook ).length > 0
+			? insertLegacyFields(
+					editableFields,
+					fieldsByHook,
+					VARIATION_LEGACY_HOOK_MAP
+			  )
+			: editableFields;
+
 	const mergedData = buildMergedProductEditData( selectedProducts );
+
+	const mergedMeta = mergeVariationMeta(
+		variationMeta,
+		mergedData.meta_data
+	);
+	const dataWithMeta = mergedMeta
+		? { ...mergedData, meta_data: mergedMeta }
+		: mergedData;
+
 	const visibleFields = getVisibleProductEditFields(
-		editableFields,
+		fieldsWithLegacy,
 		selectedProducts
 	);
 
@@ -100,7 +136,7 @@ function ProductEditForm( {
 	return (
 		<div className="woocommerce-product-edit__form">
 			<DataForm
-				data={ mergedData }
+				data={ dataWithMeta }
 				fields={ visibleFields }
 				form={ form }
 				onChange={ onChange }
@@ -291,7 +327,8 @@ export default function ProductEdit( { products }: ProductEditProps ) {
 						'root',
 						'product',
 						product.parent_id
-					) as ProductEntityRecord | false | undefined );
+					) as ProductEntityRecord | false | undefined ) ??
+					findProductInList( products, product.parent_id );
 
 				if ( ! parentProduct ) {
 					return;
@@ -312,7 +349,7 @@ export default function ProductEdit( { products }: ProductEditProps ) {
 				} );
 			} );
 		},
-		[ editEntityRecord, selectedProducts ]
+		[ editEntityRecord, products, selectedProducts ]
 	);
 
 	const closeDrawer = useCallback( () => {

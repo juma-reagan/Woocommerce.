@@ -101,11 +101,6 @@ const VARIABLE_PRODUCT_EDIT_FIELD_IDS = [
 	'stock',
 	'stock_quantity',
 	'manage_stock',
-	'weight',
-	'length',
-	'width',
-	'height',
-	'shipping_class',
 	'tax_status',
 	'categories',
 	'tags',
@@ -113,6 +108,18 @@ const VARIABLE_PRODUCT_EDIT_FIELD_IDS = [
 	'catalog_visibility',
 	'upsell_ids',
 	'cross_sell_ids',
+] satisfies ProductEditFieldId[];
+
+const VARIATION_PRODUCT_EDIT_FIELD_IDS = [
+	'images',
+	'sku',
+	'regular_price',
+	'on_sale',
+	'sale_price',
+	'stock',
+	'stock_quantity',
+	'manage_stock',
+	'downloadable',
 ] satisfies ProductEditFieldId[];
 
 const EXTERNAL_PRODUCT_EDIT_FIELD_IDS = [
@@ -148,10 +155,11 @@ const GROUPED_PRODUCT_EDIT_FIELD_IDS = [
 const PRODUCT_TYPE_COMPATIBLE_FIELD_IDS = {
 	simple: SIMPLE_PRODUCT_EDIT_FIELD_IDS,
 	variable: VARIABLE_PRODUCT_EDIT_FIELD_IDS,
+	variation: VARIATION_PRODUCT_EDIT_FIELD_IDS,
 	grouped: GROUPED_PRODUCT_EDIT_FIELD_IDS,
 	external: EXTERNAL_PRODUCT_EDIT_FIELD_IDS,
 } satisfies Record<
-	'simple' | 'variable' | 'grouped' | 'external',
+	'simple' | 'variable' | 'variation' | 'grouped' | 'external',
 	readonly ProductEditFieldId[]
 >;
 
@@ -224,6 +232,7 @@ function getProductTypeCompatibleFieldIds(
 ): readonly ProductEditFieldId[] {
 	const productType =
 		product.type === 'variable' ||
+		product.type === 'variation' ||
 		product.type === 'grouped' ||
 		product.type === 'external'
 			? product.type
@@ -402,6 +411,33 @@ export function buildMergedProductEditData(
 	} );
 
 	return mergedData as ProductEntityRecord;
+}
+
+type MetaEntry = { id?: number; key: string; value: string };
+
+export function mergeVariationMeta(
+	fetchedMeta: MetaEntry[] | undefined,
+	editedMeta: MetaEntry[] | undefined
+): MetaEntry[] | undefined {
+	if ( ! fetchedMeta ) {
+		return editedMeta;
+	}
+	const edits = editedMeta ?? [];
+	if ( edits.length === 0 ) {
+		return fetchedMeta;
+	}
+	const editsByKey = new Map(
+		edits.map( ( entry ) => [ entry.key, entry ] )
+	);
+	const merged = fetchedMeta.map(
+		( entry ) => editsByKey.get( entry.key ) ?? entry
+	);
+	editsByKey.forEach( ( entry, key ) => {
+		if ( ! fetchedMeta.some( ( m ) => m.key === key ) ) {
+			merged.push( entry );
+		}
+	} );
+	return merged;
 }
 
 export function getVisibleProductEditFields(

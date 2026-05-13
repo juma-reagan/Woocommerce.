@@ -17,6 +17,7 @@ import {
 	getProductVariationUpdatePath,
 	getVisibleProductEditFields,
 	isProductVariation,
+	mergeVariationMeta,
 } from './utils';
 
 jest.mock( '@dnd-kit/react', () => ( {
@@ -513,7 +514,7 @@ describe( 'product edit utils', () => {
 			] );
 		} );
 
-		it( 'hides parent pricing and downloads for variable products', () => {
+		it( 'hides parent pricing, downloads, and shipping fields for variable products', () => {
 			const fieldIds = getVisibleFieldIds( [
 				buildProduct( {
 					type: 'variable',
@@ -529,6 +530,11 @@ describe( 'product edit utils', () => {
 				'date_on_sale_from',
 				'date_on_sale_to',
 				'downloadable',
+				'weight',
+				'length',
+				'width',
+				'height',
+				'shipping_class',
 			] );
 			expect( fieldIds ).toEqual(
 				expect.arrayContaining( [
@@ -537,11 +543,53 @@ describe( 'product edit utils', () => {
 					'cross_sell_ids',
 					'stock',
 					'manage_stock',
-					...shippingFieldIds,
 					'tax_status',
 				] )
 			);
 			expectFieldsHidden( fieldIds, [ 'stock_quantity' ] );
+		} );
+
+		it( 'shows variation fields and hides parent-only product fields for variations', () => {
+			const fieldIds = getVisibleFieldIds( [
+				buildProduct( {
+					id: 34,
+					parent_id: 12,
+					type: 'variation',
+					on_sale: true,
+					sale_price: '12',
+					date_on_sale_from: '2026-05-06T00:00:00',
+					downloadable: true,
+				} ),
+			] );
+
+			expect( fieldIds ).toEqual(
+				expect.arrayContaining( [
+					'images',
+					'sku',
+					'regular_price',
+					'on_sale',
+					'sale_price',
+					'stock',
+					'manage_stock',
+					'downloadable',
+				] )
+			);
+			expectFieldsHidden( fieldIds, [
+				'name',
+				'product_status',
+				'categories',
+				'tags',
+				'featured',
+				'catalog_visibility',
+				'upsell_ids',
+				'cross_sell_ids',
+				'price',
+				'schedule_sale',
+				'date_on_sale_from',
+				'date_on_sale_to',
+				...shippingFieldIds,
+				'tax_status',
+			] );
 		} );
 
 		it( 'shows parent-owned and universal fields for simple and variable products', () => {
@@ -893,6 +941,59 @@ describe( 'product edit utils', () => {
 
 			expect( field ).toBeDefined();
 			expect( field?.isVisible ).toBeUndefined();
+		} );
+	} );
+
+	describe( 'mergeVariationMeta', () => {
+		it( 'preserves unedited fetched values when one key is edited', () => {
+			const fetched = [
+				{ id: 1, key: '_a', value: 'fetched_a' },
+				{ id: 2, key: '_b', value: 'fetched_b' },
+				{ id: 3, key: '_c', value: 'fetched_c' },
+			];
+			const edited = [ { key: '_a', value: 'edited_a' } ];
+
+			const result = mergeVariationMeta( fetched, edited );
+
+			expect( result ).toEqual( [
+				{ key: '_a', value: 'edited_a' },
+				{ id: 2, key: '_b', value: 'fetched_b' },
+				{ id: 3, key: '_c', value: 'fetched_c' },
+			] );
+		} );
+
+		it( 'returns editedMeta when fetchedMeta is undefined', () => {
+			const edited = [ { key: '_a', value: 'v' } ];
+
+			expect( mergeVariationMeta( undefined, edited ) ).toBe( edited );
+		} );
+
+		it( 'returns fetchedMeta when editedMeta is empty', () => {
+			const fetched = [ { id: 1, key: '_a', value: 'v' } ];
+
+			expect( mergeVariationMeta( fetched, [] ) ).toBe( fetched );
+		} );
+
+		it( 'returns undefined when both sources are undefined', () => {
+			expect(
+				mergeVariationMeta( undefined, undefined )
+			).toBeUndefined();
+		} );
+
+		it( 'appends edited keys not present in fetched meta', () => {
+			const fetched = [ { id: 1, key: '_a', value: 'fetched_a' } ];
+			const edited = [ { key: '_d', value: 'new_d' } ];
+
+			const result = mergeVariationMeta( fetched, edited );
+
+			expect( result ).toEqual( [
+				{ id: 1, key: '_a', value: 'fetched_a' },
+				{ key: '_d', value: 'new_d' },
+			] );
+		} );
+
+		it( 'returns empty array when both sources are empty', () => {
+			expect( mergeVariationMeta( [], [] ) ).toEqual( [] );
 		} );
 	} );
 } );
