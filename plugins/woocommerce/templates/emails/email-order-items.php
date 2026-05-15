@@ -43,7 +43,7 @@ foreach ( $items as $item_id => $item ) :
 
 	?>
 	<tr class="<?php echo esc_attr( apply_filters( 'woocommerce_order_item_class', 'order_item', $item, $order ) ); ?>">
-		<td class="td font-family text-align-left" style="vertical-align: <?php echo $block_email_editor_enabled ? 'top' : 'middle'; ?>; word-wrap:break-word;">
+		<td class="td font-family text-align-left" style="vertical-align: middle; word-wrap:break-word;">
 			<?php if ( $email_improvements_enabled ) { ?>
 				<table class="order-item-data" role="presentation">
 					<tr>
@@ -70,7 +70,7 @@ foreach ( $items as $item_id => $item ) :
 							 * @since 2.1.0
 							 */
 							$order_item_name = apply_filters( 'woocommerce_order_item_name', $item->get_name(), $item, false );
-							echo wp_kses_post( "<h3 style='font-size: inherit;font-weight: inherit;'>{$order_item_name}</h3>" );
+							echo wp_kses_post( "<h3 style='font-size: inherit;font-weight: inherit;margin: 0;'>{$order_item_name}</h3>" );
 
 							// SKU.
 							if ( $show_sku && $sku ) {
@@ -201,19 +201,31 @@ foreach ( $items as $item_id => $item ) :
 			} else {
 				$qty_display = esc_html( $qty );
 			}
+
 			/**
-			 * Email Order Item Quantity hook.
+			 * Filter the email order item quantity display.
+			 *
+			 * @param string                $quantity Item quantity.
+			 * @param WC_Order_Item_Product $item     Item object.
 			 *
 			 * @since 2.4.0
-			 * @param string                $qty_display Item quantity.
-			 * @param WC_Order_Item_Product $item        Item object.
-			 * @return string
 			 */
-			$quantity = apply_filters( 'woocommerce_email_order_item_quantity', $qty_display, $item );
-			if ( '' !== $quantity ) {
-				$quantity_prefix = $email_improvements_enabled ? '&times;' : '';
-				echo wp_kses_post( $quantity_prefix . $quantity );
+			$qty_display = apply_filters( 'woocommerce_email_order_item_quantity', $qty_display, $item );
+			if ( '' !== $qty_display ) {
+				$quantity_prefix = $email_improvements_enabled ? '&times;&nbsp;' : '';
+				$qty_display     = $quantity_prefix . $qty_display;
 			}
+
+			/**
+			 * Filters the complete quantity cell display in order emails.
+			 *
+			 * @param string                $qty_display The full quantity display HTML including any prefix.
+			 * @param WC_Order_Item_Product $item        The order item.
+			 * @param WC_Order              $order       The order object.
+			 *
+			 * @since 10.8.0
+			 */
+			echo wp_kses_post( apply_filters( 'woocommerce_email_order_item_quantity_display', $qty_display, $item, $order ) );
 			?>
 		</td>
 		<td class="td font-family text-align-<?php echo esc_attr( $price_text_align ); ?>" style="vertical-align:middle;">

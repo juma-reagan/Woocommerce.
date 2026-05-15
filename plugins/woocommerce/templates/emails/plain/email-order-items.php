@@ -52,10 +52,23 @@ foreach ( $items as $item_id => $item ) :
 			 * @param int           $quantity Item quantity.
 			 * @param WC_Order_Item $item     Item object.
 			 */
-			$quantity = apply_filters( 'woocommerce_email_order_item_quantity', $item->get_quantity(), $item );
-			if ( '' !== $quantity ) {
-				$product_name .= ' × ' . $quantity;
+			$qty_display = apply_filters( 'woocommerce_email_order_item_quantity', $item->get_quantity(), $item );
+			if ( '' !== $qty_display ) {
+				$qty_display = '× ' . $qty_display;
 			}
+
+			/**
+			 * Filters the complete quantity cell display in order emails.
+			 *
+			 * @param string                $qty_display The full quantity display HTML including any prefix.
+			 * @param WC_Order_Item_Product $item        The order item.
+			 * @param WC_Order              $order       The order object.
+			 *
+			 * @since 10.8.0
+			 */
+			$qty_display   = apply_filters( 'woocommerce_email_order_item_quantity_display', $qty_display, $item, $order );
+			$product_name .= ' ' . $qty_display;
+
 			echo wp_kses_post( str_pad( wp_kses_post( $product_name ), 40 ) );
 			echo ' ';
 			echo esc_html( str_pad( wp_kses( $order->get_formatted_line_subtotal( $item ), array() ), 20, ' ', STR_PAD_LEFT ) ) . "\n";
@@ -84,10 +97,22 @@ foreach ( $items as $item_id => $item ) :
 			 * @param int           $quantity Item quantity.
 			 * @param WC_Order_Item $item     Item object.
 			 */
-			$quantity = apply_filters( 'woocommerce_email_order_item_quantity', $item->get_quantity(), $item );
-			if ( '' !== $quantity ) {
-				echo ' × ' . $quantity;
+			$qty_display = apply_filters( 'woocommerce_email_order_item_quantity', $item->get_quantity(), $item );
+			if ( '' !== $qty_display ) {
+				$qty_display = '× ' . $qty_display;
 			}
+
+			/**
+			 * Filters the complete quantity cell display in order emails.
+			 *
+			 * @param string                $qty_display The full quantity display HTML including any prefix.
+			 * @param WC_Order_Item_Product $item        The order item.
+			 * @param WC_Order              $order       The order object.
+			 *
+			 * @since 10.8.0
+			 */
+			$qty_display = apply_filters( 'woocommerce_email_order_item_quantity_display', $qty_display, $item, $order );
+			echo ' ' . $qty_display;
 			echo ' = ' . $order->get_formatted_line_subtotal( $item ) . "\n";
 			// phpcs:enable WordPress.Security.EscapeOutput.OutputNotEscaped
 		}
