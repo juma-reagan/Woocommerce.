@@ -473,6 +473,7 @@ function wc_get_chosen_shipping_method_for_package( $key, $package ) {
 
 		WC()->session->set( 'chosen_shipping_methods', $chosen_methods );
 		WC()->session->set( 'shipping_method_counts', $method_counts );
+		wc_set_chosen_shipping_method_origin( $key, 'auto', $chosen_method );
 
 		/**
 		 * Fires when a shipping method is chosen.
@@ -483,6 +484,91 @@ function wc_get_chosen_shipping_method_for_package( $key, $package ) {
 		do_action( 'woocommerce_shipping_method_chosen', $chosen_method );
 	}
 	return $chosen_method;
+}
+
+/**
+ * Records who picked the currently chosen shipping method for a package: the
+ * `wc_get_default_shipping_method_for_package()` auto-defaulter ('auto') or the
+ * customer via an explicit selection path like the Store API select-shipping-rate
+ * route, the shortcode cart/checkout AJAX, or a coupon-driven free-shipping
+ * override ('manual').
+ *
+ * This signal lets `wc_get_default_shipping_method_for_package()` distinguish
+ * between "the customer chose Local Pickup" (sticky on purpose) and "WC defaulted
+ * to Local Pickup because no zone matched yet" (should re-evaluate once a real
+ * shipping rate becomes available, e.g. after an Apple Pay / Google Pay wallet
+ * supplies an address).
+ *
+ * Origin is tied to the rate_id it was recorded against, so that a third-party
+ * caller writing to `chosen_shipping_methods` directly (bypassing the Store API
+ * and the AJAX endpoints) implicitly invalidates a stale 'auto' marker — the
+ * recorded rate_id no longer matches the current chosen rate, and the reader
+ * falls back to 'manual'.
+ *
+ * @since 10.6.0
+ *
+ * @param int|string $key     Package key.
+ * @param string     $origin  Either 'auto' or 'manual'.
+ * @param string     $rate_id The rate_id this origin applies to.
+ * @return void
+ */
+function wc_set_chosen_shipping_method_origin( $key, $origin, $rate_id ) {
+	if ( ! is_callable( array( WC()->session, 'get' ) ) ) {
+		return;
+	}
+
+	if ( ! in_array( $origin, array( 'auto', 'manual' ), true ) ) {
+		return;
+	}
+
+	$origins         = WC()->session->get( 'chosen_shipping_method_origins', array() );
+	$origins[ $key ] = array(
+		'rate_id' => (string) $rate_id,
+		'origin'  => $origin,
+	);
+	WC()->session->set( 'chosen_shipping_method_origins', $origins );
+}
+
+/**
+ * Returns the recorded origin ('auto' or 'manual') of the chosen shipping method
+ * for a package.
+ *
+ * Falls back to 'manual' when:
+ *
+ * - no origin has been recorded yet (preserves the historical sticky-Local-Pickup
+ *   behavior for sessions that pre-date origin tracking); or
+ * - the recorded rate_id no longer matches the chosen rate currently in
+ *   `chosen_shipping_methods` (something other than the tracked write paths
+ *   overwrote the choice, so the recorded 'auto' marker is stale and we treat
+ *   the new choice as deliberate).
+ *
+ * @since 10.6.0
+ *
+ * @param int|string $key Package key.
+ * @return string 'auto' or 'manual'.
+ */
+function wc_get_chosen_shipping_method_origin( $key ) {
+	if ( ! is_callable( array( WC()->session, 'get' ) ) ) {
+		return 'manual';
+	}
+
+	$origins = WC()->session->get( 'chosen_shipping_method_origins', array() );
+	$entry   = isset( $origins[ $key ] ) ? $origins[ $key ] : null;
+
+	if ( ! is_array( $entry ) || ! isset( $entry['rate_id'], $entry['origin'] ) ) {
+		return 'manual';
+	}
+
+	$chosen_methods = WC()->session->get( 'chosen_shipping_methods', array() );
+	$current_rate   = isset( $chosen_methods[ $key ] ) ? (string) $chosen_methods[ $key ] : '';
+
+	// If the chosen rate has been overwritten by something that didn't go through
+	// `wc_set_chosen_shipping_method_origin()`, treat the new choice as manual.
+	if ( $current_rate !== (string) $entry['rate_id'] ) {
+		return 'manual';
+	}
+
+	return 'auto' === $entry['origin'] ? 'auto' : 'manual';
 }
 
 /**
@@ -534,17 +620,27 @@ function wc_get_default_shipping_method_for_package( $key, $package, $chosen_met
 	}
 
 	/**
-	 * If the customer has selected local pickup, keep it selected if it's still in the package. We don't want to auto
-	 * toggle between shipping and pickup even if available shipping methods are changed.
+	 * If the customer has explicitly selected local pickup, keep it selected if it's still in the package. We don't
+	 * want to auto toggle between shipping and pickup even if available shipping methods are changed.
 	 *
 	 * This is important for block-based checkout where there is an explicit toggle between shipping and pickup.
+	 *
+	 * However, if the previous local-pickup choice came from this auto-defaulter (because at the time only pickup
+	 * matched — e.g. no customer address yet), it is not a real customer choice and should be replaced once a
+	 * non-pickup rate becomes available (e.g. after an Apple Pay / Google Pay wallet supplies an address that
+	 * matches a shipping zone). The origin of the previous choice is tracked via `wc_set_chosen_shipping_method_origin()`.
 	 */
-	$chosen_method_id       = current( explode( ':', $chosen_method ) );
-	$chosen_method_exists   = in_array( $chosen_method, $rate_keys, true );
-	$is_local_pickup_chosen = in_array( $chosen_method_id, $local_pickup_method_ids, true );
+	$chosen_method_id            = current( explode( ':', $chosen_method ) );
+	$chosen_method_exists        = in_array( $chosen_method, $rate_keys, true );
+	$is_local_pickup_chosen      = in_array( $chosen_method_id, $local_pickup_method_ids, true );
+	$default_method_id           = '' === $default ? '' : current( explode( ':', $default ) );
+	$has_non_pickup_alternative  = '' !== $default && ! in_array( $default_method_id, $local_pickup_method_ids, true );
+	$previous_choice_was_auto    = 'auto' === wc_get_chosen_shipping_method_origin( $key );
+	$unstick_auto_default_pickup = $previous_choice_was_auto && $has_non_pickup_alternative;
 
-	// Default to local pickup if its chosen already.
-	if ( $chosen_method_exists && $is_local_pickup_chosen ) {
+	// Default to local pickup if it's chosen already — unless the previous pickup choice came from the auto-defaulter
+	// AND a real shipping rate is now available, in which case we prefer the shipping rate.
+	if ( $chosen_method_exists && $is_local_pickup_chosen && ! $unstick_auto_default_pickup ) {
 		$default = $chosen_method;
 
 	} else {
