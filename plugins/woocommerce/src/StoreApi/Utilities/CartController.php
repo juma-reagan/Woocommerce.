@@ -108,7 +108,8 @@ class CartController {
 			]
 		);
 
-		$request = $this->filter_request_data( $this->parse_variation_data( $request ) );
+		$request = $this->filter_request_data( $this->parse_variation_data( $this->parse_sku( $request ) ) );
+
 		$product = $this->get_product_for_cart( $request );
 		$cart_id = $cart->generate_cart_id(
 			$this->get_product_id( $product ),
@@ -1350,6 +1351,38 @@ class CartController {
 	}
 
 	/**
+	 * If product ID is found but does not match a product, check for a SKU match.
+	 *
+	 * @throws RouteException Exception if invalid data is detected.
+	 *
+	 * @param array $request Add to cart request params.
+	 * @return array Updated request array.
+	 */
+	protected function parse_sku( $request ) {
+		$product = wc_get_product( $request['id'] );
+
+		// Get a product by SKU if no product found by ID.
+		if ( ! $product ) {
+			$product_id = wc_get_product_id_by_sku( $request['id'] );
+			if ( ! $product_id ) {
+				throw new RouteException(
+					'woocommerce_rest_cart_invalid_product',
+					sprintf(
+						/* translators: %s: product ID */
+						esc_html__( 'Product with SKU "%s" was not found and cannot be added to the cart.', 'woocommerce' ),
+						esc_html( $request['id'] )
+					),
+					400
+				);
+			}
+			$request['id'] = wc_get_product_id_by_sku( $request['id'] );
+		}
+
+		return $request;
+
+	}
+
+	/**
 	 * Try to match request data to a variation ID and return the ID.
 	 *
 	 * @throws RouteException Exception if variation cannot be found.
@@ -1430,36 +1463,32 @@ class CartController {
 				continue;
 			}
 
-			// Attribute labels e.g. Size.
-			$attribute_label           = wc_attribute_label( $attribute['name'] );
-			$lowercase_attribute_label = strtolower( $attribute_label );
-			if ( isset( $variation_data[ $attribute_label ] ) || isset( $variation_data[ $lowercase_attribute_label ] ) ) {
-
-				// Check both the original and lowercase attribute label.
-				$attribute_label = isset( $variation_data[ $attribute_label ] ) ? $attribute_label : $lowercase_attribute_label;
-
+			// Attribute slug e.g. pa_size.
+			$attribute_slug = sanitize_title( $attribute['name'] );
+			if ( isset( $variation_data[ $attribute_slug ] ) ) {
 				$return[ $variation_attribute_name ] =
 					$attribute['is_taxonomy']
 						?
-						sanitize_title( $variation_data[ $attribute_label ] )
+						sanitize_title( $variation_data[ $attribute_slug ] )
 						:
 						html_entity_decode(
-							wc_clean( $variation_data[ $attribute_label ] ),
+							wc_clean( $variation_data[ $attribute_slug ] ),
 							ENT_QUOTES,
 							get_bloginfo( 'charset' )
 						);
 				continue;
 			}
 
-			// Attribute slugs e.g. pa_size.
-			if ( isset( $variation_data[ $attribute['name'] ] ) ) {
+			// Attribute key e.g. size.
+			$attribute_key = str_replace( array( 'attribute_', 'pa_' ), '', $attribute_slug );
+			if ( isset( $variation_data[ $attribute_key ] ) ) {
 				$return[ $variation_attribute_name ] =
 					$attribute['is_taxonomy']
 						?
-						sanitize_title( $variation_data[ $attribute['name'] ] )
+						sanitize_title( $variation_data[ $attribute_key ] )
 						:
 						html_entity_decode(
-							wc_clean( $variation_data[ $attribute['name'] ] ),
+							wc_clean( $variation_data[ $attribute_key ] ),
 							ENT_QUOTES,
 							get_bloginfo( 'charset' )
 						);
