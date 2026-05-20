@@ -10,10 +10,12 @@ use Automattic\WooCommerce\StoreApi\Schemas\V1\AbstractSchema;
 use Automattic\WooCommerce\StoreApi\Schemas\V1\CartItemSchema;
 use Automattic\WooCommerce\StoreApi\Schemas\V1\CartSchema;
 use Automattic\WooCommerce\StoreApi\SessionHandler;
+use Automattic\WooCommerce\StoreApi\POSSessionHandler;
 use Automattic\WooCommerce\StoreApi\Utilities\CartController;
 use Automattic\WooCommerce\StoreApi\Utilities\DraftOrderTrait;
 use Automattic\WooCommerce\StoreApi\Utilities\OrderController;
 use Automattic\WooCommerce\StoreApi\Utilities\CartTokenUtils;
+use Automattic\WooCommerce\StoreApi\Utilities\POSUtils;
 
 /**
  * Abstract Cart Route
@@ -111,13 +113,20 @@ abstract class AbstractCartRoute extends AbstractRoute {
 	 * @return \WP_REST_Response
 	 */
 	public function get_response( \WP_REST_Request $request ) {
-		$this->load_cart_session( $request );
+		$response = null;
 
-		$response    = null;
-		$nonce_check = $this->requires_nonce( $request ) ? $this->check_nonce( $request ) : null;
+		try {
+			$this->load_cart_session( $request );
+		} catch ( RouteException $error ) {
+			$response = $this->get_route_error_response( $error->getErrorCode(), $error->getMessage(), $error->getCode(), $error->getAdditionalData() );
+		}
 
-		if ( is_wp_error( $nonce_check ) ) {
-			$response = $nonce_check;
+		if ( ! $response ) {
+			$nonce_check = $this->requires_nonce( $request ) ? $this->check_nonce( $request ) : null;
+
+			if ( is_wp_error( $nonce_check ) ) {
+				$response = $nonce_check;
+			}
 		}
 
 		if ( ! $response ) {
@@ -166,9 +175,11 @@ abstract class AbstractCartRoute extends AbstractRoute {
 	/**
 	 * Load the cart session before handling responses.
 	 *
+	 * @throws RouteException If POS header is present but user is not authorized.
 	 * @param \WP_REST_Request $request Request object.
 	 */
 	protected function load_cart_session( \WP_REST_Request $request ) {
+		// Check for cart token first (for non-POS requests).
 		if ( $this->has_cart_token( $request ) ) {
 			// Overrides the core session class.
 			add_filter(
@@ -178,8 +189,77 @@ abstract class AbstractCartRoute extends AbstractRoute {
 				}
 			);
 		}
+
+		// POS session setup runs after and takes precedence over cart token.
+		$this->maybe_use_pos_session( $request );
+
 		$this->cart_controller->load_cart();
 		$this->cart_controller->normalize_cart();
+
+		// For POS sessions, clear the store operator's data from the customer object.
+		// The customer being served is not the logged-in user (the store operator).
+		$this->maybe_clear_pos_customer_data();
+	}
+
+	/**
+	 * Clear customer data that was auto-populated from the store operator's account.
+	 *
+	 * In POS, the logged-in user is the store operator, not the customer. If the
+	 * session has no customer data (fresh transaction), we need to clear any data
+	 * that was loaded from the operator's WordPress user account.
+	 */
+	protected function maybe_clear_pos_customer_data(): void {
+		if ( ! wc_is_pos_session() ) {
+			return;
+		}
+
+		// Check if this is a fresh transaction (no customer data in session).
+		$session_customer = wc()->session->get( 'customer' );
+		if ( ! empty( $session_customer ) ) {
+			// Session has customer data, don't override it.
+			return;
+		}
+
+		// Clear the billing email that was loaded from the store operator's account.
+		// The WC_Customer was created with the logged-in user's ID, which loads their email.
+		$customer = wc()->customer;
+		if ( $customer && $customer->get_id() > 0 ) {
+			$customer->set_billing_email( '' );
+		}
+	}
+
+	/**
+	 * Check if this request should use a POS session and set up the handler.
+	 *
+	 * POS sessions require:
+	 * 1. The X-WC-POS header to be present
+	 * 2. An authenticated user with the manage_woocommerce capability
+	 *
+	 * @throws RouteException If POS header is present but user is not authorized.
+	 * @param \WP_REST_Request $request Request object.
+	 */
+	protected function maybe_use_pos_session( \WP_REST_Request $request ): void {
+		$pos_header = $request->get_header( 'X-WC-POS' );
+
+		if ( ! $pos_header ) {
+			return;
+		}
+
+		if ( ! POSUtils::current_user_can_pos() ) {
+			throw new RouteException(
+				'woocommerce_rest_pos_unauthorized',
+				__( 'POS requests require authentication with a user that has the manage_woocommerce capability.', 'woocommerce' ),
+				401
+			);
+		}
+
+		// Use POS session handler for authenticated POS requests.
+		add_filter(
+			'woocommerce_session_handler',
+			function () {
+				return POSSessionHandler::class;
+			}
+		);
 	}
 
 	/**
@@ -217,12 +297,36 @@ abstract class AbstractCartRoute extends AbstractRoute {
 	/**
 	 * Checks if a nonce is required for the route.
 	 *
+	 * Nonce is required for update requests (POST, PUT, PATCH, DELETE) to prevent CSRF attacks,
+	 * unless the request has a valid cart token or is an authenticated POS session.
+	 *
 	 * @param \WP_REST_Request $request Request.
 	 *
 	 * @return bool
 	 */
 	protected function requires_nonce( \WP_REST_Request $request ) {
+		// POS sessions are authenticated via Application Passwords, so they don't need CSRF protection.
+		// Check both wc_is_pos_session() (if session is already initialized) and the request header
+		// (in case session was initialized before our filter was added).
+		if ( wc_is_pos_session() || $this->is_pos_request( $request ) ) {
+			return false;
+		}
+
 		return $this->is_update_request( $request ) && ! $this->has_cart_token( $request );
+	}
+
+	/**
+	 * Check if this is an authenticated POS request.
+	 *
+	 * This checks the X-WC-POS header and verifies the user has POS permissions.
+	 * Used as a fallback when wc_is_pos_session() might return false due to
+	 * session initialization timing.
+	 *
+	 * @param \WP_REST_Request $request Request object.
+	 * @return bool
+	 */
+	protected function is_pos_request( \WP_REST_Request $request ): bool {
+		return $request->get_header( 'X-WC-POS' ) && POSUtils::current_user_can_pos();
 	}
 
 	/**

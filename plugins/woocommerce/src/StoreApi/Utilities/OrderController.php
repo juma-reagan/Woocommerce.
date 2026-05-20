@@ -113,7 +113,9 @@ class OrderController {
 		$this->update_addresses_from_cart( $order );
 		$order->set_currency( get_woocommerce_currency() );
 		$order->set_prices_include_tax( 'yes' === get_option( 'woocommerce_prices_include_tax' ) );
-		$order->set_customer_id( get_current_user_id() );
+		// For POS sessions, create guest orders (customer_id = 0).
+		// The logged-in user is the store operator, not the customer.
+		$order->set_customer_id( wc_is_pos_session() ? 0 : get_current_user_id() );
 		$order->set_customer_ip_address( \WC_Geolocation::get_ip_address() );
 		$order->set_customer_user_agent( wc_get_user_agent() );
 		$order->set_payment_method( PaymentUtils::get_default_payment_method() );
@@ -339,6 +341,12 @@ class OrderController {
 	protected function validate_email( \WC_Order $order ) {
 		$email = $order->get_billing_email();
 
+		// POS sessions don't require an email address for most orders.
+		// Email is only needed for products that require delivery (downloads, gift cards).
+		if ( wc_is_pos_session() && empty( $email ) ) {
+			return;
+		}
+
 		if ( empty( $email ) ) {
 			throw new RouteException(
 				'woocommerce_rest_missing_email_address',
@@ -368,6 +376,11 @@ class OrderController {
 	 * @param bool      $needs_shipping Whether the order needs shipping.
 	 */
 	protected function validate_addresses( \WC_Order $order, bool $needs_shipping ) {
+		// POS sessions don't require customer addresses - skip address validation entirely.
+		if ( wc_is_pos_session() ) {
+			return;
+		}
+
 		$errors           = new \WP_Error();
 		$billing_country  = $order->get_billing_country();
 		$shipping_country = $order->get_shipping_country();
