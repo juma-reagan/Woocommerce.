@@ -118,17 +118,17 @@ const getTourConfig = ( {
 		},
 		{
 			referenceElements: {
-				desktop: '#postimagediv',
+				desktop: '#woocommerce-product-images',
 			},
 			focusElement: {
-				desktop: '#set-post-thumbnail',
+				desktop: '#wc-product-images__add-slot',
 			},
 			meta: {
 				name: 'product-image',
-				heading: __( 'Add your product image', 'woocommerce' ),
+				heading: __( 'Add your product images', 'woocommerce' ),
 				descriptions: {
 					desktop: __(
-						'Upload an image to your product here. Ideally a JPEG or PNG about 600 px wide or bigger. This image will be shown in your store’s catalog.',
+						'Upload images for your product here. For best results, use JPEG or PNG files that are 1000 by 1000 pixels or larger. The first image will be the main product image in your catalog.',
 						'woocommerce'
 					),
 				},
