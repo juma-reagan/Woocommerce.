@@ -3013,25 +3013,59 @@ class WC_AJAX {
 	 * @return void
 	 */
 	private static function variation_bulk_action_variable_sale_schedule( $variations, $data ) {
-		if ( ! isset( $data['date_from'] ) && ! isset( $data['date_to'] ) ) {
+		/*
+		 * Three-state input handling matches the single-variation editor:
+		 *   'false' (Cancel)             → null  → skip this field
+		 *   ''      (OK with blank input) → ''    → clear this field on every variation
+		 *   parseable date               → string → set this field
+		 * Unparseable non-empty input is treated as skip — we can't infer intent.
+		 */
+		$date_from = isset( $data['date_from'] ) ? $data['date_from'] : '';
+		$date_to   = isset( $data['date_to'] ) ? $data['date_to'] : '';
+
+		$start_value = self::resolve_variation_bulk_sale_date_input( $date_from, '00:00:00' );
+		$end_value   = self::resolve_variation_bulk_sale_date_input( $date_to, '23:59:59' );
+
+		if ( null === $start_value && null === $end_value ) {
 			return;
 		}
 
 		foreach ( $variations as $variation_id ) {
 			$variation = wc_get_product( $variation_id );
-
-			if ( 'false' !== $data['date_from'] ) {
-				$date_on_sale_from = date( 'Y-m-d 00:00:00', strtotime( wc_clean( $data['date_from'] ) ) ); // phpcs:ignore WordPress.DateTime.RestrictedFunctions.date_date
-				$variation->set_date_on_sale_from( $date_on_sale_from );
+			if ( ! $variation ) {
+				continue;
 			}
 
-			if ( 'false' !== $data['date_to'] ) {
-				$date_on_sale_to = date( 'Y-m-d 23:59:59', strtotime( wc_clean( $data['date_to'] ) ) ); // phpcs:ignore WordPress.DateTime.RestrictedFunctions.date_date
-				$variation->set_date_on_sale_to( $date_on_sale_to );
+			if ( null !== $start_value ) {
+				$variation->set_date_on_sale_from( $start_value );
+			}
+			if ( null !== $end_value ) {
+				$variation->set_date_on_sale_to( $end_value );
 			}
 
 			$variation->save();
 		}
+	}
+
+	/**
+	 * Resolve a single bulk-edit sale date input into the value to pass to the WC_Product setter.
+	 *
+	 * @param string $input       Raw input as forwarded by the bulk-action JS (`'false'`, `''`, or a date string).
+	 * @param string $time_of_day Time portion to append to a parsed date (`'00:00:00'` for start, `'23:59:59'` for end).
+	 * @return string|null `null` to skip the field, `''` to clear it, or a `Y-m-d H:i:s` string to set it.
+	 */
+	private static function resolve_variation_bulk_sale_date_input( $input, $time_of_day ) {
+		if ( 'false' === $input ) {
+			return null;
+		}
+		if ( '' === $input ) {
+			return '';
+		}
+		$timestamp = strtotime( wc_clean( $input ) );
+		if ( false === $timestamp ) {
+			return null;
+		}
+		return date( 'Y-m-d ' . $time_of_day, $timestamp ); // phpcs:ignore WordPress.DateTime.RestrictedFunctions.date_date
 	}
 
 	/**
