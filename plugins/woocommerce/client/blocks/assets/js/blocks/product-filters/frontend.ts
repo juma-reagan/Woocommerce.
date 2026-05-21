@@ -247,6 +247,20 @@ const productFiltersStore = {
 				return;
 			}
 
+			const config = getConfig( BLOCK_NAME );
+			// Per-instance context (set when Product Filters is a descendant
+			// of Product Collection) wins over the global config, which is
+			// the fallback for the sibling-block layout.
+			const forcePageReload =
+				typeof context.forcePageReload === 'boolean'
+					? context.forcePageReload
+					: config?.forcePageReload;
+
+			if ( forcePageReload ) {
+				window.location.assign( url.href );
+				return;
+			}
+
 			const routerModule: typeof import('@wordpress/interactivity-router') =
 				yield import( '@wordpress/interactivity-router' );
 
