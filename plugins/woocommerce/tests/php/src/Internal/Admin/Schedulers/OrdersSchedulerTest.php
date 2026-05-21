@@ -444,6 +444,133 @@ class OrdersSchedulerTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Trashing an order syncs the trash status to wp_wc_order_stats.
+	 *
+	 * @see https://github.com/woocommerce/woocommerce/issues/44371
+	 */
+	public function test_trash_order_syncs_status_to_order_stats(): void {
+		global $wpdb;
+
+		// Create and import a completed order.
+		$order = \WC_Helper_Order::create_order();
+		$order->set_status( 'completed' );
+		$order->save();
+		$order_id = $order->get_id();
+		OrdersScheduler::import( $order_id );
+
+		// Verify the order stats row has wc-completed status.
+		$status_before = $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT status FROM {$wpdb->prefix}wc_order_stats WHERE order_id = %d",
+				$order_id
+			)
+		);
+		$this->assertSame( 'wc-completed', $status_before );
+
+		// Trash the order. Note: delete() sets the object's ID to 0, so we use $order_id.
+		$order->delete( false );
+
+		// Verify the order stats row now has wc-trash status.
+		$status_after = $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT status FROM {$wpdb->prefix}wc_order_stats WHERE order_id = %d",
+				$order_id
+			)
+		);
+		$this->assertSame( 'wc-trash', $status_after );
+	}
+
+	/**
+	 * @testdox Untrashing an order syncs the restored status to wp_wc_order_stats.
+	 *
+	 * @see https://github.com/woocommerce/woocommerce/issues/44371
+	 */
+	public function test_untrash_order_syncs_status_to_order_stats(): void {
+		global $wpdb;
+
+		// Create, complete, import, then trash an order.
+		$order = \WC_Helper_Order::create_order();
+		$order->set_status( 'completed' );
+		$order->save();
+		$order_id = $order->get_id();
+		OrdersScheduler::import( $order_id );
+		$order->delete( false );
+
+		// Verify the order is trashed in stats.
+		// Note: delete() sets the object's ID to 0, so we use $order_id.
+		$status_trashed = $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT status FROM {$wpdb->prefix}wc_order_stats WHERE order_id = %d",
+				$order_id
+			)
+		);
+		$this->assertSame( 'wc-trash', $status_trashed );
+
+		// Untrash the order — reload since delete() cleared the in-memory ID.
+		$order       = wc_get_order( $order_id );
+		$order_store = \WC_Data_Store::load( 'order' );
+		if ( method_exists( $order_store, 'untrash_order' ) ) {
+			$order_store->untrash_order( $order );
+		} else {
+			wp_untrash_post( $order_id );
+		}
+
+		// Verify the order stats row is restored.
+		$status_restored = $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT status FROM {$wpdb->prefix}wc_order_stats WHERE order_id = %d",
+				$order_id
+			)
+		);
+		$this->assertSame( 'wc-completed', $status_restored );
+	}
+
+	/**
+	 * @testdox maybe_import_on_post_untrash is a no-op when HPOS is the authoritative store.
+	 *
+	 * When HPOS is active the woocommerce_untrash_order callback already syncs
+	 * wp_wc_order_stats. The untrashed_post hook then fires for the same order,
+	 * so this handler must early-return to avoid a redundant import().
+	 *
+	 * @see https://github.com/woocommerce/woocommerce/issues/44371
+	 */
+	public function test_maybe_import_on_post_untrash_skips_when_hpos_active(): void {
+		global $wpdb;
+
+		if ( ! \Automattic\WooCommerce\Utilities\OrderUtil::custom_orders_table_usage_is_enabled() ) {
+			$this->markTestSkipped( 'Test requires HPOS to be the authoritative store.' );
+		}
+
+		// Create and import a completed order.
+		$order = \WC_Helper_Order::create_order();
+		$order->set_status( 'completed' );
+		$order->save();
+		$order_id = $order->get_id();
+		OrdersScheduler::import( $order_id );
+
+		// Plant a sentinel value in wp_wc_order_stats. If maybe_import_on_post_untrash
+		// runs import() despite HPOS being active, the sentinel will be overwritten with
+		// the order's actual status.
+		$wpdb->update(
+			$wpdb->prefix . 'wc_order_stats',
+			array( 'status' => 'wc-sentinel' ),
+			array( 'order_id' => $order_id ),
+			array( '%s' ),
+			array( '%d' )
+		);
+
+		OrdersScheduler::maybe_import_on_post_untrash( $order_id );
+
+		$status_after = $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT status FROM {$wpdb->prefix}wc_order_stats WHERE order_id = %d",
+				$order_id
+			)
+		);
+		$this->assertSame( 'wc-sentinel', $status_after, 'maybe_import_on_post_untrash should not call import() when HPOS is the authoritative store.' );
+	}
+
+	/**
 	 * Clear any scheduled batch processor actions.
 	 *
 	 * @return void
