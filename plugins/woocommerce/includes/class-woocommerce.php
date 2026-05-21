@@ -324,6 +324,7 @@ final class WooCommerce {
 		add_action( 'load-post.php', array( $this, 'includes' ) );
 		add_action( 'init', array( $this, 'init' ), 0 );
 		add_action( 'init', array( $this, 'maybe_init_order_reviews' ), 1 );
+		add_action( 'init', array( $this, 'maybe_init_abandoned_cart_recovery' ), 1 );
 		add_action( 'init', array( 'WC_Shortcodes', 'init' ) );
 		add_action( 'init', array( 'WC_Emails', 'init_transactional_emails' ) );
 		add_action( 'init', array( $this, 'add_image_sizes' ) );
@@ -980,6 +981,22 @@ final class WooCommerce {
 		$container->get( \Automattic\WooCommerce\Internal\OrderReviews\Endpoint::class );
 		$container->get( \Automattic\WooCommerce\Internal\OrderReviews\SubmissionHandler::class );
 		$container->get( \Automattic\WooCommerce\Internal\OrderReviews\ItemEligibility::class );
+	}
+
+	/**
+	 * Resolve the AbandonedCartRecovery services when the `abandoned_cart_recovery`
+	 * feature flag is on. Hooked to `init` priority 1 from `init_hooks()`
+	 * so the order-edit action listener is registered before
+	 * `WC_Meta_Box_Order_Actions::save()` dispatches its hook on POST.
+	 *
+	 * @since 10.9.0
+	 * @internal
+	 */
+	public function maybe_init_abandoned_cart_recovery(): void {
+		if ( ! \Automattic\WooCommerce\Utilities\FeaturesUtil::feature_is_enabled( 'abandoned_cart_recovery' ) ) {
+			return;
+		}
+		wc_get_container()->get( \Automattic\WooCommerce\Internal\AbandonedCartRecovery\ManualSendHandler::class );
 	}
 
 	/**
