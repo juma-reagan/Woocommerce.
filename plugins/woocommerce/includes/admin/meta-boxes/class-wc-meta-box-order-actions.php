@@ -11,6 +11,7 @@
 use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\Internal\Admin\Orders\PageController;
 use Automattic\WooCommerce\Internal\Orders\OrderNoteGroup;
+use Automattic\WooCommerce\Utilities\FeaturesUtil;
 use Automattic\WooCommerce\Utilities\OrderUtil;
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -55,28 +56,30 @@ class WC_Meta_Box_Order_Actions {
 						<option value="<?php echo esc_attr( $action ); ?>"><?php echo esc_html( $title ); ?></option>
 					<?php } ?>
 				</select>
-				<button class="button wc-reload"><span><?php esc_html_e( 'Apply', 'woocommerce' ); ?></span></button>
+				<button type="submit" name="wc_order_action_submit" value="1" class="button wc-reload"><span><?php esc_html_e( 'Apply', 'woocommerce' ); ?></span></button>
 			</li>
 
-			<li class="wide">
-				<div id="delete-action">
-					<?php
-					if ( current_user_can( 'delete_post', $order_id ) ) {
+			<?php if ( ! FeaturesUtil::feature_is_enabled( 'order-detail-redesign' ) ) : ?>
+				<li class="wide">
+					<div id="delete-action">
+						<?php
+						if ( current_user_can( 'delete_post', $order_id ) ) {
 
-						if ( ! EMPTY_TRASH_DAYS ) {
-							$delete_text = __( 'Delete permanently', 'woocommerce' );
-						} else {
-							$delete_text = __( 'Move to Trash', 'woocommerce' );
+							if ( ! EMPTY_TRASH_DAYS ) {
+								$delete_text = __( 'Delete permanently', 'woocommerce' );
+							} else {
+								$delete_text = __( 'Move to Trash', 'woocommerce' );
+							}
+							?>
+							<a class="submitdelete deletion" href="<?php echo esc_url( self::get_trash_or_delete_order_link( $order_id ) ); ?>"><?php echo esc_html( $delete_text ); ?></a>
+							<?php
 						}
 						?>
-						<a class="submitdelete deletion" href="<?php echo esc_url( self::get_trash_or_delete_order_link( $order_id ) ); ?>"><?php echo esc_html( $delete_text ); ?></a>
-						<?php
-					}
-					?>
-				</div>
+					</div>
 
-				<button type="submit" class="button save_order button-primary" name="save" value="<?php echo OrderStatus::AUTO_DRAFT === $order->get_status() ? esc_attr__( 'Create', 'woocommerce' ) : esc_attr__( 'Update', 'woocommerce' ); ?>"><?php echo OrderStatus::AUTO_DRAFT === $order->get_status() ? esc_html__( 'Create', 'woocommerce' ) : esc_html__( 'Update', 'woocommerce' ); ?></button>
-			</li>
+					<button type="submit" class="button save_order button-primary" name="save" value="<?php echo OrderStatus::AUTO_DRAFT === $order->get_status() ? esc_attr__( 'Create', 'woocommerce' ) : esc_attr__( 'Update', 'woocommerce' ); ?>"><?php echo OrderStatus::AUTO_DRAFT === $order->get_status() ? esc_html__( 'Create', 'woocommerce' ) : esc_html__( 'Update', 'woocommerce' ); ?></button>
+				</li>
+			<?php endif; ?>
 
 			<?php
 			/**
@@ -130,7 +133,20 @@ class WC_Meta_Box_Order_Actions {
 		// Handle button actions.
 		if ( ! empty( $_POST['wc_order_action'] ) ) { // @codingStandardsIgnoreLine
 
-			$action = wc_clean( wp_unslash( $_POST['wc_order_action'] ) ); // @codingStandardsIgnoreLine
+			// When the order detail redesign is enabled, only run the
+			// selected order action if the Apply button was the submitter —
+			// not the primary Update order button in the dedicated submit
+			// metabox. The Apply button posts `wc_order_action_submit`; the
+			// Update order button posts only `save`.
+			if (
+				FeaturesUtil::feature_is_enabled( 'order-detail-redesign' )
+				&& empty( $_POST['wc_order_action_submit'] )
+			) {
+				return;
+			}
+
+			$action   = wc_clean( wp_unslash( $_POST['wc_order_action'] ) ); // @codingStandardsIgnoreLine
+			$redesign = FeaturesUtil::feature_is_enabled( 'order-detail-redesign' );
 
 			if ( 'send_order_details' === $action ) {
 				/**
@@ -155,9 +171,11 @@ class WC_Meta_Box_Order_Actions {
 				 */
 				do_action( 'woocommerce_after_resend_order_email', $order, 'customer_invoice' );
 
-				// Change the post saved message.
-				add_filter( 'redirect_post_location', array( __CLASS__, 'set_email_sent_message' ) );
-
+				if ( $redesign ) {
+					self::set_redirect_message_id( 12 );
+				} else {
+					add_filter( 'redirect_post_location', array( __CLASS__, 'set_email_sent_message' ) );
+				}
 			} elseif ( 'send_order_details_admin' === $action ) {
 
 				do_action( 'woocommerce_before_resend_order_emails', $order, 'new_order' );
@@ -170,20 +188,49 @@ class WC_Meta_Box_Order_Actions {
 
 				do_action( 'woocommerce_after_resend_order_email', $order, 'new_order' );
 
-				// Change the post saved message.
-				add_filter( 'redirect_post_location', array( __CLASS__, 'set_email_sent_message' ) );
-
+				if ( $redesign ) {
+					self::set_redirect_message_id( 13 );
+				} else {
+					add_filter( 'redirect_post_location', array( __CLASS__, 'set_email_sent_message' ) );
+				}
 			} elseif ( 'regenerate_download_permissions' === $action ) {
 
 				$data_store = WC_Data_Store::load( 'customer-download' );
 				$data_store->delete_by_order_id( $post_id );
 				wc_downloadable_product_permissions( $post_id, true );
 
+				if ( $redesign ) {
+					self::set_redirect_message_id( 14 );
+				}
 			} elseif ( ! did_action( 'woocommerce_order_action_' . sanitize_title( $action ) ) ) {
 
-					do_action( 'woocommerce_order_action_' . sanitize_title( $action ), $order );
+				do_action( 'woocommerce_order_action_' . sanitize_title( $action ), $order );
+
+				if ( $redesign ) {
+					self::set_redirect_message_id( 15 );
+				}
 			}
 		}
+	}
+
+	/**
+	 * Adds redirect-location filters that change the post-update message ID
+	 * to the given value.
+	 *
+	 * Filters both `redirect_post_location` (legacy CPT save flow) and
+	 * `woocommerce_redirect_order_location` (HPOS save flow) so the order
+	 * edit screen shows the same confirmation message regardless of which
+	 * order storage backend is active.
+	 *
+	 * @param int $message_id Message ID registered in
+	 *                        WC_Admin_Post_Types::order_updated_messages().
+	 */
+	private static function set_redirect_message_id( int $message_id ): void {
+		$filter = function ( $location ) use ( $message_id ) {
+			return add_query_arg( 'message', $message_id, $location );
+		};
+		add_filter( 'redirect_post_location', $filter );
+		add_filter( 'woocommerce_redirect_order_location', $filter );
 	}
 
 	/**

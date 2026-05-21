@@ -492,6 +492,21 @@ class FeaturesController {
 				'default_plugin_compatibility' => FeaturePluginCompatibility::COMPATIBLE,
 				'is_experimental'              => false,
 			),
+			'order-detail-redesign'              => array(
+				'name'                         => __( 'Order detail page redesign', 'woocommerce' ),
+				'description'                  => __(
+					'Try the redesigned order detail and edit page in the admin (experimental).',
+					'woocommerce'
+				),
+				'enabled_by_default'           => false,
+				'is_experimental'              => true,
+				// Hide from WC Settings > Advanced > Features while this redesign
+				// is still being built. The flag stays toggleable from the WCA
+				// Test Helper plugin and from WP-CLI / direct option flips.
+				'disable_ui'                   => true,
+				'skip_compatibility_checks'    => true,
+				'default_plugin_compatibility' => FeaturePluginCompatibility::COMPATIBLE,
+			),
 			'block_email_editor'                 => array(
 				'name'                         => __( 'Block Email Editor (alpha)', 'woocommerce' ),
 				'description'                  => __(
